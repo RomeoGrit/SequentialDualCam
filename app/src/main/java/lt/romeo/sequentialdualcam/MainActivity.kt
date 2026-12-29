@@ -252,13 +252,22 @@ private fun CreatorSecondaryButton(
     }
 }
 
+private enum class MusicLevel(val labelLt: String, val gain: Float) {
+    FULL("Pilna", 0.35f),
+    SOFT("Subtili", 0.25f),
+    LOW("Pritildyta", 0.14f)
+}
+
 @Composable
 private fun AudioSourceRow(
     audioSource: AudioSource,
     hasSelectedMusic: Boolean,
+    musicLevel: MusicLevel,
+    onSelectMusicLevel: (MusicLevel) -> Unit,
     onSelectSource: (AudioSource) -> Unit,
     onMusicClick: () -> Unit
 ) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -329,6 +338,49 @@ private fun AudioSourceRow(
                             .clip(CircleShape)
                             .background(Color.White)
                     )
+                }
+            }
+        }
+    }
+        if (hasSelectedMusic) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    "Muzika",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.Black.copy(alpha = 0.35f))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    MusicLevel.entries.forEach { level ->
+                        val selected = musicLevel == level
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .then(if (selected) Modifier.background(Color.White) else Modifier)
+                                .clickable { onSelectMusicLevel(level) }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                level.labelLt,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) Color.Black else CreatorSubtle,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -408,6 +460,7 @@ private fun SequentialDualCamApp() {
     var audioSource by remember { mutableStateOf(AudioSource.FACE) }
     var selectedMusic by remember { mutableStateOf<MusicTrack?>(null) }
     var selectedMusicOffsetMs by remember { mutableLongStateOf(0L) }
+    var musicLevel by remember { mutableStateOf(MusicLevel.FULL) }
     var showMusicPicker by remember { mutableStateOf(false) }
     var showAudioSettings by remember { mutableStateOf(false) }
 
@@ -652,7 +705,8 @@ private fun SequentialDualCamApp() {
                         primaryFront = primaryFront,
                         audioSource = audioSource,
                         musicPath = musicFile?.absolutePath,
-                        musicGain = 0.35f,
+                        musicGain = musicLevel.gain,
+                        musicDucking = true,
                         musicStartOffsetMs = selectedMusicOffsetMs,
                         backDiag = spec.backDiag,
                         frontDiag = spec.frontDiag,
@@ -1393,6 +1447,8 @@ private fun SequentialDualCamApp() {
                         AudioSourceRow(
                             audioSource = audioSource,
                             hasSelectedMusic = selectedMusic != null,
+                            musicLevel = musicLevel,
+                            onSelectMusicLevel = { musicLevel = it },
                             onSelectSource = { audioSource = it },
                             onMusicClick = { showMusicPicker = true }
                         )
@@ -1473,6 +1529,8 @@ private fun SequentialDualCamApp() {
                             AudioSourceRow(
                                 audioSource = audioSource,
                                 hasSelectedMusic = selectedMusic != null,
+                                musicLevel = musicLevel,
+                                onSelectMusicLevel = { musicLevel = it },
                                 onSelectSource = { audioSource = it },
                                 onMusicClick = { showMusicPicker = true }
                             )

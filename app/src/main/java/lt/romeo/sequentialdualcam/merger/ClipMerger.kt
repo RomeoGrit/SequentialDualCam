@@ -39,6 +39,7 @@ class MergeRequest(
     val audioSource: AudioSource = AudioSource.BOTH,
     val musicPath: String? = null,
     val musicGain: Float = 0.35f,
+    val musicDucking: Boolean = true,
     val musicStartOffsetMs: Long = 0L,
     val bitRate: Int = 6_000_000,
     val frameRate: Int = 30
@@ -401,6 +402,7 @@ class ClipMerger(
         frontGain: Float,
         music: PcmTrack? = null,
         musicGain: Float = 0f,
+        musicDucking: Boolean = true,
         musicStartOffsetMs: Long = 0L
     ): ShortArray {
         fun framesOf(track: PcmTrack?): Int =
@@ -445,7 +447,55 @@ class ClipMerger(
 
         // Background music: loop/trim to the clip duration, resampled
         // from its own rate to the mix rate with linear interpolation.
+        // Ducking: music is lowered while the voice (already mixed into
+        // `mixed` above) is loud and rises back in pauses.
         if (music != null && music.available && musicGain > 0f && totalFrames > 0) {
+            val duckWindowGains: FloatArray? = if (musicDucking) {
+                val windowFrames = (sampleRate / 20).coerceAtLeast(1)
+                val windowCount =
+                    (totalFrames + windowFrames - 1) / windowFrames
+                val gains = FloatArray(windowCount) { 1f }
+                var smoothedRms = 0f
+                for (w in 0 until windowCount) {
+                    val start = w * windowFrames
+                    val end = minOf(start + windowFrames, totalFrames)
+                    var sumSq = 0.0
+                    var count = 0
+                    for (f in start until end) {
+                        for (ch in 0 until channels) {
+                            val v = mixed[f * channels + ch] / 32768f
+                            sumSq += (v * v).toDouble()
+                            count++
+                        }
+                    }
+                    val rms = if (count > 0) {
+                        kotlin.math.sqrt(sumSq / count).toFloat()
+                    } else {
+                        0f
+                    }
+                    // Fast attack, slow release between 50ms windows.
+                    smoothedRms = maxOf(smoothedRms * 0.82f, rms)
+                    gains[w] = when {
+                        smoothedRms <= 0.015f -> 1f
+                        smoothedRms >= 0.12f -> 0.25f
+                        else -> 1f - (smoothedRms - 0.015f) / 0.105f * 0.75f
+                    }
+                }
+                gains
+            } else {
+                null
+            }
+            val duckWindowFrames = (sampleRate / 20).coerceAtLeast(1)
+            fun duckGainAt(frame: Int): Float {
+                val gains = duckWindowGains ?: return 1f
+                if (gains.isEmpty()) return 1f
+                val pos = frame.toFloat() / duckWindowFrames
+                val wi = pos.toInt().coerceIn(0, gains.lastIndex)
+                val frac = pos - wi
+                val g0 = gains[wi]
+                val g1 = gains[minOf(wi + 1, gains.lastIndex)]
+                return g0 + (g1 - g0) * frac
+            }
             val srcFrames = framesOf(music)
             if (srcFrames > 0) {
                 val offsetSrcFrames =
@@ -463,7 +513,7 @@ class ClipMerger(
                         val s1 = music.samples[i1 * music.channels + srcChannel] / 32768f
                         val s = s0 + (s1 - s0) * frac
                         val idx = frame * channels + channel
-                        val value = mixed[idx] / 32768f + s * musicGain
+                        val value = mixed[idx] / 32768f + s * musicGain * duckGainAt(frame)
                         mixed[idx] =
                             (value.coerceIn(-1f, 1f) * 32767f).toInt().toShort()
                     }
@@ -522,6 +572,7 @@ class ClipMerger(
                     backGain, frontGain,
                     music = pcmMusic,
                     musicGain = request.musicGain,
+                    musicDucking = request.musicDucking,
                     musicStartOffsetMs = request.musicStartOffsetMs
                 )
             } else {
