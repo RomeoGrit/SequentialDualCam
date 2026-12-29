@@ -1594,6 +1594,8 @@ private fun SequentialDualCamApp() {
             onDismiss = { showMusicPicker = false },
             musicLevel = musicLevel,
             onMusicLevelChange = { musicLevel = it },
+            selectedMusic = selectedMusic,
+            selectedMusicOffsetMs = selectedMusicOffsetMs,
 
             onSelect = { track, offsetMs ->
                 selectedMusic = track

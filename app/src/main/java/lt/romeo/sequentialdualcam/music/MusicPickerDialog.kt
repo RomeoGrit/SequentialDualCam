@@ -40,7 +40,9 @@ fun MusicPickerDialog(
     onDismiss: () -> Unit,
     onSelect: (MusicTrack?, Long) -> Unit,
     musicLevel: MusicLevel,
-    onMusicLevelChange: (MusicLevel) -> Unit
+    onMusicLevelChange: (MusicLevel) -> Unit,
+    selectedMusic: MusicTrack? = null,
+    selectedMusicOffsetMs: Long = 0L
 ) {
     val context = LocalContext.current
     var tracks by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
@@ -51,8 +53,9 @@ fun MusicPickerDialog(
     var retryTick by remember { mutableIntStateOf(0) }
     var previewPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
     var previewTrackId by remember { mutableStateOf<Long?>(null) }
-    var offsetTrack by remember { mutableStateOf<MusicTrack?>(null) }
-    var offsetMs by remember { mutableLongStateOf(0L) }
+    var offsetTrack by remember { mutableStateOf(selectedMusic) }
+    var offsetMs by remember { mutableLongStateOf(selectedMusicOffsetMs) }
+    var hasLoadedOnce by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
     LaunchedEffect(offsetTrack?.id) {
@@ -69,8 +72,12 @@ fun MusicPickerDialog(
     }
 
     LaunchedEffect(submittedQuery, retryTick) {
-        offsetTrack = null
-        offsetMs = 0L
+        if (hasLoadedOnce) {
+            offsetTrack = null
+            offsetMs = 0L
+        } else {
+            hasLoadedOnce = true
+        }
         isLoading = true
         loadError = null
         try {
