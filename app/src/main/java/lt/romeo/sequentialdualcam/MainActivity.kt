@@ -51,8 +51,13 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.CameraFront
+import androidx.compose.material.icons.filled.CameraRear
 import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Merge
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -66,7 +71,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.darkColorScheme
@@ -112,7 +120,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import lt.romeo.sequentialdualcam.merger.ClipMerger
+import lt.romeo.sequentialdualcam.merger.AudioSource
 import lt.romeo.sequentialdualcam.merger.MergeRequest
+import lt.romeo.sequentialdualcam.music.MusicLibrary
+import lt.romeo.sequentialdualcam.music.MusicTrack
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -147,6 +158,53 @@ class MainActivity : ComponentActivity() {
 private enum class Phase {
     Idle, RecordingFirst, WaitingSecond, RecordingSecond,
     Ready, Merging, Done, Error
+}
+
+@Composable
+private fun AudioSourceRow(
+    audioSource: AudioSource,
+    hasSelectedMusic: Boolean,
+    onSelectSource: (AudioSource) -> Unit,
+    onMusicClick: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            "Garsas:",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelMedium
+        )
+        AudioSource.entries.forEach { src ->
+            val label = when (src) {
+                AudioSource.SCENE -> "Scena"
+                AudioSource.FACE -> "Veidas"
+                AudioSource.BOTH -> "Abu"
+            }
+            FilterChip(
+                selected = audioSource == src,
+                onClick = { onSelectSource(src) },
+                label = { Text(label, style = MaterialTheme.typography.labelMedium) }
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        FilledTonalIconButton(
+            onClick = onMusicClick,
+            modifier = Modifier.size(36.dp)
+        ) {
+            Icon(
+                Icons.Filled.MusicNote,
+                contentDescription = "Foninė muzika",
+                modifier = Modifier.size(18.dp),
+                tint = if (hasSelectedMusic) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+        }
+    }
 }
 
 @Composable
@@ -217,6 +275,11 @@ private fun SequentialDualCamApp() {
     var savedToGallery by remember { mutableStateOf(false) }
     var fullscreenPlayer by remember { mutableStateOf(false) }
     var editingMode by remember { mutableStateOf(false) }
+    var audioSource by remember { mutableStateOf(AudioSource.FACE) }
+    var selectedMusic by remember { mutableStateOf<MusicTrack?>(null) }
+    var showMusicPicker by remember { mutableStateOf(false) }
+    var showAudioSettings by remember { mutableStateOf(false) }
+
     var playerPlaying by remember { mutableStateOf(false) }
     var playerEnded by remember { mutableStateOf(false) }
     val fullscreenVideoView = remember(context) { VideoView(context) }
@@ -376,6 +439,9 @@ private fun SequentialDualCamApp() {
         mergeProgress = 0f
         scope.launch(Dispatchers.IO) {
             try {
+                val musicFile = selectedMusic?.let { track ->
+                    runCatching { MusicLibrary.downloadTrack(context, track) }.getOrNull()
+                }
                 val result = ClipMerger(
                     MergeRequest(
                         backPath = backPath,
@@ -388,6 +454,9 @@ private fun SequentialDualCamApp() {
                         frontRadiusPx = spec.frontRadiusPx,
                         mirrorFront = true,
                         primaryFront = primaryFront,
+                        audioSource = audioSource,
+                        musicPath = musicFile?.absolutePath,
+                        musicGain = 0.35f,
                         backDiag = spec.backDiag,
                         frontDiag = spec.frontDiag,
                         diagGapPx = spec.diagGapPx
@@ -478,7 +547,7 @@ private fun SequentialDualCamApp() {
         ) {
             val done = resultFile
             val firstClip = firstFile
-            if (phase == Phase.Done && done != null) {
+            if (phase == Phase.Done && !editingMode && done != null) {
                 AndroidView(
                     factory = { ctx ->
                         VideoView(ctx).apply {
@@ -568,7 +637,7 @@ private fun SequentialDualCamApp() {
                     }
                 }
             } else if (
-                phase == Phase.Ready &&
+                (phase == Phase.Ready || (phase == Phase.Done && editingMode)) &&
                 previewBackFrame != null && previewFrontFrame != null
             ) {
                 // Static composite preview using the first frame of each
@@ -724,7 +793,7 @@ private fun SequentialDualCamApp() {
                 Phase.RecordingFirst -> ""
                 Phase.WaitingSecond -> ""
                 Phase.RecordingSecond -> ""
-                Phase.Ready -> "Pasirink išdėstymą ir sujunk"
+                Phase.Ready -> ""
                 Phase.Merging -> ""
                 Phase.Done -> ""
                 Phase.Error -> "Klaida"
@@ -771,7 +840,7 @@ private fun SequentialDualCamApp() {
             ) {
                 if (phase == Phase.Ready || (phase == Phase.Done && editingMode)) {
                     Text(
-                        "Išdėstymas",
+                        "Pasirink išdėstymą ir sujunk",
                         color = MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
@@ -780,27 +849,57 @@ private fun SequentialDualCamApp() {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        FilledTonalButton(
-                            enabled = !busy,
-                            onClick = { primaryFront = !primaryFront },
-                            modifier = Modifier.size(56.dp),
-                            shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Icon(
-                                if (primaryFront) {
-                                    Icons.Filled.Face
-                                } else {
-                                    Icons.Filled.Image
-                                },
-                                contentDescription = if (primaryFront) {
-                                    "Veidas didžiausias"
-                                } else {
-                                    "Scena didžiausia"
-                                },
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(28.dp)
+                            Text(
+                                "Scena:",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1
                             )
+                            val sceneIconColor = Color.White
+                            val faceIconColor = Color(0xFF8F98A3)
+                            FilledTonalButton(
+                                enabled = !busy,
+                                onClick = { primaryFront = !primaryFront },
+                                modifier = Modifier.size(56.dp),
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(4.dp)
+                            ) {
+                                Canvas(modifier = Modifier.size(28.dp)) {
+                                    val w = size.width
+                                    val h = size.height
+                                    if (primaryFront) {
+                                        // Face (gray) is primary: large top-left.
+                                        // Scene (white) is secondary: small bottom-right.
+                                        drawRect(
+                                            color = faceIconColor,
+                                            topLeft = Offset(0f, 0f),
+                                            size = Size(w * 0.62f, h * 0.62f)
+                                        )
+                                        drawRect(
+                                            color = sceneIconColor,
+                                            topLeft = Offset(w * 0.58f, h * 0.58f),
+                                            size = Size(w * 0.42f, h * 0.42f)
+                                        )
+                                    } else {
+                                        // Scene (white) is primary: large top-left.
+                                        // Face (gray) is secondary: small bottom-right.
+                                        drawRect(
+                                            color = sceneIconColor,
+                                            topLeft = Offset(0f, 0f),
+                                            size = Size(w * 0.62f, h * 0.62f)
+                                        )
+                                        drawRect(
+                                            color = faceIconColor,
+                                            topLeft = Offset(w * 0.58f, h * 0.58f),
+                                            size = Size(w * 0.42f, h * 0.42f)
+                                        )
+                                    }
+                                }
+                            }
                         }
                         LazyRow(
                             modifier = Modifier.weight(1f),
@@ -922,14 +1021,34 @@ private fun SequentialDualCamApp() {
                         }
                     }
                     Phase.Ready -> {
+                        AudioSourceRow(
+                            audioSource = audioSource,
+                            hasSelectedMusic = selectedMusic != null,
+                            onSelectSource = { audioSource = it },
+                            onMusicClick = { showMusicPicker = true }
+                        )
                         Button(
                             onClick = { mergeNow() },
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Sujungti į vieną video") }
-                        OutlinedButton(
-                            onClick = { resetAll() },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("Iš naujo", color = MaterialTheme.colorScheme.onSurface) }
+                        ) {
+                            Icon(Icons.Filled.Merge, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Sujungti į vieną video")
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(
+                                onClick = { resetAll() },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    Icons.Filled.Refresh,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("Iš naujo", color = MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
                     }
                     Phase.Merging -> {
                         LinearProgressIndicator(
@@ -940,20 +1059,31 @@ private fun SequentialDualCamApp() {
                     Phase.Done -> {
                         if (editingMode) {
                             // Editing: show re-film options + merge button.
+                            Text(
+                                "Perfilmuoti:",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelMedium
+                            )
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                OutlinedButton(
+                                FilledTonalButton(
                                     onClick = {
                                         editingMode = false
                                         startFirstTake()
                                     },
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                                 ) {
-                                    Text("Perfilmuoti sceną", color = MaterialTheme.colorScheme.onSurface)
+                                    Icon(
+                                        Icons.Filled.Videocam,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Sceną", maxLines = 1)
                                 }
-                                OutlinedButton(
+                                FilledTonalButton(
                                     onClick = {
                                         editingMode = false
-                                        // Go to second take re-record directly.
                                         if (firstFile != null) {
                                             scope.launch {
                                                 runCatching {
@@ -963,29 +1093,54 @@ private fun SequentialDualCamApp() {
                                             }
                                         }
                                     },
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                                 ) {
-                                    Text("Perfilmuoti veidą", color = MaterialTheme.colorScheme.onSurface)
+                                    Icon(
+                                        Icons.Filled.Face,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Veidą", maxLines = 1)
                                 }
                             }
-                            if (layoutKind != appliedLayoutKind ||
-                                primaryFront != appliedPrimaryFront
-                            ) {
-                                Button(
-                                    onClick = { mergeNow(); editingMode = false },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) { Text("Perkurti rezultatą") }
-                            }
-                            OutlinedButton(
-                                onClick = { editingMode = false },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("Atšaukti", color = MaterialTheme.colorScheme.onSurface)
-                            }
-                        } else {
-                            // Done: result shown, minimal actions.
+                            AudioSourceRow(
+                                audioSource = audioSource,
+                                hasSelectedMusic = selectedMusic != null,
+                                onSelectSource = { audioSource = it },
+                                onMusicClick = { showMusicPicker = true }
+                            )
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Button(
+                                    onClick = { mergeNow(); editingMode = false },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Filled.Merge, contentDescription = null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Perkurti", maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = { editingMode = false },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Atšaukti", color = MaterialTheme.colorScheme.onSurface)
+                                }
+                            }
+                        } else {
+                            // Done: result shown, all actions in one compact row.
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.Top,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                FilledTonalButton(
                                     enabled = !savedToGallery,
                                     onClick = {
                                         val file = resultFile
@@ -993,49 +1148,113 @@ private fun SequentialDualCamApp() {
                                             savedToGallery = saveToGallery(context, file)
                                         }
                                     },
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f).height(62.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)
                                 ) {
-                                    Icon(Icons.Filled.Check, contentDescription = null)
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(if (savedToGallery) "Išsaugota" else "Į galeriją")
+                                    Column(
+                                        modifier = Modifier.height(48.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Check,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            if (savedToGallery) "Išsaugota" else "Į galeriją",
+                                            fontSize = 10.sp,
+                                            lineHeight = 12.sp,
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
-                                OutlinedButton(
+                                FilledTonalButton(
                                     onClick = { resultFile?.let { shareVideo(context, it) } },
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f).height(62.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)
                                 ) {
-                                    Icon(
-                                        Icons.Filled.Share,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Dalintis", color = MaterialTheme.colorScheme.onSurface)
+                                    Column(
+                                        modifier = Modifier.height(48.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Share,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp),
+                                            tint = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            "Dalintis",
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            fontSize = 10.sp,
+                                            lineHeight = 12.sp,
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                OutlinedButton(
+                                FilledTonalButton(
                                     onClick = { editingMode = true },
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f).height(62.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)
                                 ) {
-                                    Icon(
-                                        Icons.Filled.Edit,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Redaguoti", color = MaterialTheme.colorScheme.onSurface)
+                                    Column(
+                                        modifier = Modifier.height(48.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Edit,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp),
+                                            tint = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            "Redaguoti",
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            fontSize = 10.sp,
+                                            lineHeight = 12.sp,
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
-                                OutlinedButton(
+                                FilledTonalButton(
                                     onClick = { resetAll() },
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f).height(62.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)
                                 ) {
-                                    Icon(
-                                        Icons.Filled.Refresh,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Iš naujo", color = MaterialTheme.colorScheme.onSurface)
+                                    Column(
+                                        modifier = Modifier.height(48.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Refresh,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp),
+                                            tint = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            "Iš naujo",
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            fontSize = 10.sp,
+                                            lineHeight = 12.sp,
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1044,6 +1263,16 @@ private fun SequentialDualCamApp() {
             }
         }
         Spacer(Modifier.height(8.dp))
+    }
+
+    if (showMusicPicker) {
+        lt.romeo.sequentialdualcam.music.MusicPickerDialog(
+            onDismiss = { showMusicPicker = false },
+            onSelect = { track ->
+                selectedMusic = track
+                showMusicPicker = false
+            }
+        )
     }
 
     val doneFile = resultFile

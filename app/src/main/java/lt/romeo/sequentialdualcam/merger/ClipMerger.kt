@@ -32,6 +32,9 @@ class MergeRequest(
     val diagGapPx: Float = 0f,
     val backAudioGain: Float = 0.55f,
     val frontAudioGain: Float = 1.0f,
+    val audioSource: AudioSource = AudioSource.BOTH,
+    val musicPath: String? = null,
+    val musicGain: Float = 0.35f,
     val bitRate: Int = 6_000_000,
     val frameRate: Int = 30
 )
@@ -390,7 +393,9 @@ class ClipMerger(
         sampleRate: Int,
         channels: Int,
         backGain: Float,
-        frontGain: Float
+        frontGain: Float,
+        music: PcmTrack? = null,
+        musicGain: Float = 0f
     ): ShortArray {
         fun framesOf(track: PcmTrack?): Int =
             if (track == null || !track.available || track.channels != channels) {
@@ -408,9 +413,15 @@ class ClipMerger(
 
         val backOffset = offsetOf(back)
         val frontOffset = offsetOf(front)
+        val musicFramesAtMixRate =
+            if (music != null && music.available && music.sampleRate > 0) {
+                (framesOf(music).toLong() * sampleRate / music.sampleRate).toInt()
+            } else {
+                0
+            }
         val totalFrames = maxOf(
-            backOffset + framesOf(back),
-            frontOffset + framesOf(front)
+            maxOf(backOffset + framesOf(back), frontOffset + framesOf(front)),
+            musicFramesAtMixRate
         )
         val mixed = ShortArray(totalFrames * channels)
 
@@ -431,6 +442,32 @@ class ClipMerger(
 
         addTrack(back, backOffset, backGain)
         addTrack(front, frontOffset, frontGain)
+
+        // Background music: loop/trim to the clip duration, resampled
+        // from its own rate to the mix rate with linear interpolation.
+        if (music != null && music.available && musicGain > 0f && totalFrames > 0) {
+            val srcFrames = framesOf(music)
+            if (srcFrames > 0) {
+                for (frame in 0 until totalFrames) {
+                    val srcPos =
+                        (frame.toDouble() * music.sampleRate / sampleRate) % srcFrames
+                    val i0 = srcPos.toInt()
+                    val i1 = (i0 + 1) % srcFrames
+                    val frac = (srcPos - i0).toFloat()
+                    for (channel in 0 until channels) {
+                        val srcChannel =
+                            if (music.channels == 1) 0 else minOf(channel, music.channels - 1)
+                        val s0 = music.samples[i0 * music.channels + srcChannel] / 32768f
+                        val s1 = music.samples[i1 * music.channels + srcChannel] / 32768f
+                        val s = s0 + (s1 - s0) * frac
+                        val idx = frame * channels + channel
+                        val value = mixed[idx] / 32768f + s * musicGain
+                        mixed[idx] =
+                            (value.coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+                    }
+                }
+            }
+        }
         return mixed
     }
 
@@ -454,19 +491,35 @@ class ClipMerger(
                 .getOrNull()?.takeIf { it.available }
             val pcmFront = runCatching { PcmTrack(request.frontPath) }
                 .getOrNull()?.takeIf { it.available }
-            val mixSampleRate = (pcmBack ?: pcmFront)?.sampleRate ?: 0
-            val mixChannels = (pcmBack ?: pcmFront)?.channels ?: 0
+            val pcmMusic = request.musicPath?.let { path ->
+                runCatching { PcmTrack(path) }.getOrNull()?.takeIf { it.available }
+            }
+            val mixSampleRate = (pcmBack ?: pcmFront ?: pcmMusic)?.sampleRate ?: 0
+            val mixChannels = (pcmBack ?: pcmFront ?: pcmMusic)?.channels ?: 0
             val formatsMatch =
                 (pcmBack == null || (pcmBack.sampleRate == mixSampleRate &&
                     pcmBack.channels == mixChannels)) &&
                     (pcmFront == null || (pcmFront.sampleRate == mixSampleRate &&
                         pcmFront.channels == mixChannels))
             val mixMode = mixSampleRate > 0 && mixChannels > 0 && formatsMatch &&
-                (pcmBack != null || pcmFront != null)
+                (pcmBack != null || pcmFront != null || pcmMusic != null)
             val mixedSamples: ShortArray? = if (mixMode) {
+                // Audio source: SCENE = only back, FACE = only front, BOTH = mix.
+                val backGain = when (request.audioSource) {
+                    AudioSource.SCENE -> 1.0f
+                    AudioSource.FACE -> 0f
+                    AudioSource.BOTH -> request.backAudioGain
+                }
+                val frontGain = when (request.audioSource) {
+                    AudioSource.SCENE -> 0f
+                    AudioSource.FACE -> 1.0f
+                    AudioSource.BOTH -> request.frontAudioGain
+                }
                 mixPcm(
                     pcmBack, pcmFront, mixSampleRate, mixChannels,
-                    request.backAudioGain, request.frontAudioGain
+                    backGain, frontGain,
+                    music = pcmMusic,
+                    musicGain = request.musicGain
                 )
             } else {
                 null
