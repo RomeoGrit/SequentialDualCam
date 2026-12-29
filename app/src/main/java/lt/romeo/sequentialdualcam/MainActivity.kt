@@ -21,6 +21,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -65,6 +66,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -102,7 +104,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -258,7 +262,8 @@ private fun SequentialDualCamApp() {
     }
 
     var phase by remember { mutableStateOf(Phase.Idle) }
-    var layoutKind by remember { mutableStateOf(LayoutKind.INSET) }
+    var layoutKind by remember { mutableStateOf(LayoutKind.RECT_BR) }
+    var templateCategory by remember { mutableStateOf(TemplateCategory.RECT) }
     var primaryFront by remember { mutableStateOf(false) }
     var firstFront by remember { mutableStateOf(false) }
     var firstDurationMs by remember { mutableLongStateOf(0L) }
@@ -268,6 +273,7 @@ private fun SequentialDualCamApp() {
     var secondAutoJob by remember { mutableStateOf<Job?>(null) }
     var elapsedMs by remember { mutableLongStateOf(0L) }
     var mergeProgress by remember { mutableStateOf(0f) }
+    var mergeStatus by remember { mutableStateOf("Jungiama…") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var firstFile by remember { mutableStateOf<File?>(null) }
     var secondFile by remember { mutableStateOf<File?>(null) }
@@ -277,8 +283,15 @@ private fun SequentialDualCamApp() {
     var editingMode by remember { mutableStateOf(false) }
     var audioSource by remember { mutableStateOf(AudioSource.FACE) }
     var selectedMusic by remember { mutableStateOf<MusicTrack?>(null) }
+    var selectedMusicOffsetMs by remember { mutableLongStateOf(0L) }
     var showMusicPicker by remember { mutableStateOf(false) }
     var showAudioSettings by remember { mutableStateOf(false) }
+    val musicPrefs = remember(context) {
+        context.getSharedPreferences("music_prefs", android.content.Context.MODE_PRIVATE)
+    }
+    var pixabayApiKey by remember {
+        mutableStateOf(musicPrefs.getString("pixabay_api_key", "") ?: "")
+    }
 
     var playerPlaying by remember { mutableStateOf(false) }
     var playerEnded by remember { mutableStateOf(false) }
@@ -287,6 +300,8 @@ private fun SequentialDualCamApp() {
     var takeStartedAt by remember { mutableLongStateOf(0L) }
     var previewBackFrame by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var previewFrontFrame by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var secondCountdown by remember { mutableIntStateOf(0) }
+    var waitingVideoView by remember { mutableStateOf<VideoView?>(null) }
 
     fun lensFor(front: Boolean): Int =
         if (front) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
@@ -397,9 +412,20 @@ private fun SequentialDualCamApp() {
     }
 
     fun startSecondTake() {
-        if (phase != Phase.WaitingSecond) return
+        if (phase != Phase.WaitingSecond || secondCountdown > 0) return
         scope.launch {
             try {
+                // Freeze the first take on its first frame, count down
+                // 2..1, then play it back and start recording in sync.
+                waitingVideoView?.pause()
+                waitingVideoView?.seekTo(0)
+                for (sec in 2 downTo 1) {
+                    secondCountdown = sec
+                    delay(1000)
+                }
+                secondCountdown = 0
+                waitingVideoView?.seekTo(0)
+                waitingVideoView?.start()
                 val second = File(
                     recordingsDir(),
                     "second_${System.currentTimeMillis()}.mp4"
@@ -437,11 +463,14 @@ private fun SequentialDualCamApp() {
         savedToGallery = false
         phase = Phase.Merging
         mergeProgress = 0f
+        mergeStatus = "Jungiama…"
         scope.launch(Dispatchers.IO) {
             try {
                 val musicFile = selectedMusic?.let { track ->
+                    mergeStatus = "Atsisiunčiamas audio…"
                     runCatching { MusicLibrary.downloadTrack(context, track) }.getOrNull()
                 }
+                mergeStatus = "Jungiama…"
                 val result = ClipMerger(
                     MergeRequest(
                         backPath = backPath,
@@ -457,8 +486,11 @@ private fun SequentialDualCamApp() {
                         audioSource = audioSource,
                         musicPath = musicFile?.absolutePath,
                         musicGain = 0.35f,
+                        musicStartOffsetMs = selectedMusicOffsetMs,
                         backDiag = spec.backDiag,
                         frontDiag = spec.frontDiag,
+                        backShape = spec.backShape,
+                        frontShape = spec.frontShape,
                         diagGapPx = spec.diagGapPx
                     )
                 ) { fraction -> mergeProgress = fraction }.run()
@@ -467,8 +499,9 @@ private fun SequentialDualCamApp() {
                     phase = Phase.Done
                 }
             } catch (e: Exception) {
+                android.util.Log.e("SequentialDualCam", "merge failed", e)
                 withContext(Dispatchers.Main) {
-                    errorMessage = e.message
+                    errorMessage = e.toString()
                     phase = Phase.Error
                 }
             }
@@ -519,14 +552,24 @@ private fun SequentialDualCamApp() {
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
+                    .background(Color(0xFF14213D)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    Icons.Filled.Videocam,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer
-                )
+                // Replica of the launcher icon (white frame + red dot).
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val s = size.width / 108f
+                    drawRoundRect(
+                        color = Color.White,
+                        topLeft = Offset(34f * s, 22f * s),
+                        size = Size(40f * s, 64f * s),
+                        cornerRadius = CornerRadius(6f * s, 6f * s)
+                    )
+                    drawCircle(
+                        color = Color(0xFFFF6B6B),
+                        radius = 16f * s,
+                        center = Offset(66f * s, 66f * s)
+                    )
+                }
             }
             Spacer(Modifier.width(12.dp))
             Text(
@@ -590,6 +633,7 @@ private fun SequentialDualCamApp() {
                     AndroidView(
                         factory = { ctx ->
                             VideoView(ctx).apply {
+                                waitingVideoView = this
                                 setVideoPath(firstClip.absolutePath)
                                 setOnPreparedListener { player ->
                                     player.isLooping = true
@@ -616,6 +660,15 @@ private fun SequentialDualCamApp() {
                         modifier = Modifier.fillMaxSize()
                     )
                 }
+                if (secondCountdown > 0) {
+                    Text(
+                        secondCountdown.toString(),
+                        color = Color.White,
+                        fontSize = 110.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                }
             } else if (phase == Phase.Merging) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
@@ -629,11 +682,21 @@ private fun SequentialDualCamApp() {
                             progress = { mergeProgress },
                             modifier = Modifier.size(64.dp)
                         )
-                        Text(
-                            "Jungiama… ${(mergeProgress * 100).toInt()} %",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                mergeStatus,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                "${(mergeProgress * 100).toInt()} %",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             } else if (
@@ -666,7 +729,8 @@ private fun SequentialDualCamApp() {
                         bmp: android.graphics.Bitmap,
                         rect: FloatArray,
                         diag: FloatArray?,
-                        radiusPx: Float
+                        radiusPx: Float,
+                        shape: ClipShape
                     ) {
                         val left = rect[0] * w
                         val top = rect[1] * h
@@ -690,7 +754,16 @@ private fun SequentialDualCamApp() {
                             // Apply template shape: circle for bubble,
                             // rounded rect for others, plain rect for split.
                             val isCircle = radiusPx > minOf(rw, rh) / 2f - 1f
-                            if (diag != null) {
+                            if (shape == ClipShape.STAR) {
+                                val path = android.graphics.Path()
+                                starUnitPoints().forEachIndexed { idx, pt ->
+                                    val px = left + pt.x * rw
+                                    val py = top + pt.y * rh
+                                    if (idx == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                                }
+                                path.close()
+                                canvas.nativeCanvas.clipPath(path)
+                            } else if (diag != null) {
                                 // Clip along the diagonal using a polygon.
                                 val poly = clippedUnitPolygon(diag)
                                 if (poly.size >= 3) {
@@ -746,11 +819,11 @@ private fun SequentialDualCamApp() {
                         }
                     }
                     if (primaryFront) {
-                        drawFrame(frontBmp, spec.frontRect, spec.frontDiag, spec.frontRadiusPx)
-                        drawFrame(backBmp, spec.backRect, spec.backDiag, spec.backRadiusPx)
+                        drawFrame(frontBmp, spec.frontRect, spec.frontDiag, spec.frontRadiusPx, spec.frontShape)
+                        drawFrame(backBmp, spec.backRect, spec.backDiag, spec.backRadiusPx, spec.backShape)
                     } else {
-                        drawFrame(backBmp, spec.backRect, spec.backDiag, spec.backRadiusPx)
-                        drawFrame(frontBmp, spec.frontRect, spec.frontDiag, spec.frontRadiusPx)
+                        drawFrame(backBmp, spec.backRect, spec.backDiag, spec.backRadiusPx, spec.backShape)
+                        drawFrame(frontBmp, spec.frontRect, spec.frontDiag, spec.frontRadiusPx, spec.frontShape)
                     }
                     }
                 }
@@ -845,6 +918,39 @@ private fun SequentialDualCamApp() {
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(TemplateCategory.entries.toList()) { cat ->
+                            val selected = templateCategory == cat
+                            FilledTonalIconButton(
+                                onClick = {
+                                    templateCategory = cat
+                                    layoutKind = Layouts.defaultKind(cat)
+                                },
+                                modifier = Modifier.size(44.dp),
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = if (selected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    },
+                                    contentColor = if (selected) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            ) {
+                                CategoryGlyph(
+                                    category = cat,
+                                    tint = if (selected) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                        }
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -905,7 +1011,7 @@ private fun SequentialDualCamApp() {
                             modifier = Modifier.weight(1f),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            items(LayoutKind.entries.toList()) { kind ->
+                            items(LayoutKind.entries.filter { it.category == templateCategory }) { kind ->
                                 LayoutThumbnail(
                                     kind = kind,
                                     selected = kind == layoutKind,
@@ -1051,10 +1157,7 @@ private fun SequentialDualCamApp() {
                         }
                     }
                     Phase.Merging -> {
-                        LinearProgressIndicator(
-                            progress = { mergeProgress },
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        // Progress is shown in the centre preview only.
                     }
                     Phase.Done -> {
                         if (editingMode) {
@@ -1159,14 +1262,19 @@ private fun SequentialDualCamApp() {
                                     Column(
                                         modifier = Modifier.height(48.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center
+                                        verticalArrangement = Arrangement.Top
                                     ) {
+                                        Box(
+                                            modifier = Modifier.size(24.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
                                         Icon(
                                             Icons.Filled.Check,
                                             contentDescription = null,
-                                            modifier = Modifier.size(20.dp)
+                                            modifier = Modifier.size(22.dp)
                                         )
-                                        Spacer(Modifier.height(2.dp))
+                                        }
+                                        Spacer(Modifier.height(3.dp))
                                         Text(
                                             if (savedToGallery) "Išsaugota" else "Į galeriją",
                                             fontSize = 10.sp,
@@ -1184,15 +1292,20 @@ private fun SequentialDualCamApp() {
                                     Column(
                                         modifier = Modifier.height(48.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center
+                                        verticalArrangement = Arrangement.Top
                                     ) {
+                                        Box(
+                                            modifier = Modifier.size(24.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
                                         Icon(
                                             Icons.Filled.Share,
                                             contentDescription = null,
-                                            modifier = Modifier.size(20.dp),
+                                            modifier = Modifier.size(22.dp),
                                             tint = MaterialTheme.colorScheme.onSurface
                                         )
-                                        Spacer(Modifier.height(2.dp))
+                                        }
+                                        Spacer(Modifier.height(3.dp))
                                         Text(
                                             "Dalintis",
                                             color = MaterialTheme.colorScheme.onSurface,
@@ -1203,7 +1316,10 @@ private fun SequentialDualCamApp() {
                                     }
                                 }
                                 FilledTonalButton(
-                                    onClick = { editingMode = true },
+                                    onClick = {
+                                        templateCategory = layoutKind.category
+                                        editingMode = true
+                                    },
                                     modifier = Modifier.weight(1f).height(62.dp),
                                     shape = RoundedCornerShape(14.dp),
                                     contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)
@@ -1211,15 +1327,20 @@ private fun SequentialDualCamApp() {
                                     Column(
                                         modifier = Modifier.height(48.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center
+                                        verticalArrangement = Arrangement.Top
                                     ) {
+                                        Box(
+                                            modifier = Modifier.size(24.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
                                         Icon(
                                             Icons.Filled.Edit,
                                             contentDescription = null,
-                                            modifier = Modifier.size(20.dp),
+                                            modifier = Modifier.size(22.dp),
                                             tint = MaterialTheme.colorScheme.onSurface
                                         )
-                                        Spacer(Modifier.height(2.dp))
+                                        }
+                                        Spacer(Modifier.height(3.dp))
                                         Text(
                                             "Redaguoti",
                                             color = MaterialTheme.colorScheme.onSurface,
@@ -1238,15 +1359,20 @@ private fun SequentialDualCamApp() {
                                     Column(
                                         modifier = Modifier.height(48.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center
+                                        verticalArrangement = Arrangement.Top
                                     ) {
+                                        Box(
+                                            modifier = Modifier.size(24.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
                                         Icon(
                                             Icons.Filled.Refresh,
                                             contentDescription = null,
-                                            modifier = Modifier.size(20.dp),
+                                            modifier = Modifier.size(22.dp),
                                             tint = MaterialTheme.colorScheme.onSurface
                                         )
-                                        Spacer(Modifier.height(2.dp))
+                                        }
+                                        Spacer(Modifier.height(3.dp))
                                         Text(
                                             "Iš naujo",
                                             color = MaterialTheme.colorScheme.onSurface,
@@ -1268,8 +1394,18 @@ private fun SequentialDualCamApp() {
     if (showMusicPicker) {
         lt.romeo.sequentialdualcam.music.MusicPickerDialog(
             onDismiss = { showMusicPicker = false },
-            onSelect = { track ->
+            pixabayKey = pixabayApiKey,
+            onSavePixabayKey = { key ->
+                pixabayApiKey = key
+                if (key.isBlank()) {
+                    musicPrefs.edit().remove("pixabay_api_key").apply()
+                } else {
+                    musicPrefs.edit().putString("pixabay_api_key", key).apply()
+                }
+            },
+            onSelect = { track, offsetMs ->
                 selectedMusic = track
+                selectedMusicOffsetMs = offsetMs
                 showMusicPicker = false
             }
         )
@@ -1384,6 +1520,95 @@ private fun ShutterButton(recording: Boolean, enabled: Boolean, onClick: () -> U
     }
 }
 
+@Composable
+private fun CategoryGlyph(category: TemplateCategory, tint: Color) {
+    Canvas(modifier = Modifier.size(22.dp)) {
+        val w = size.width
+        val h = size.height
+        when (category) {
+            TemplateCategory.CIRCLE -> {
+                drawCircle(
+                    color = tint,
+                    radius = minOf(w, h) / 2f,
+                    center = Offset(w / 2f, h / 2f)
+                )
+            }
+            TemplateCategory.RECT -> {
+                // Portrait rounded rectangle (slightly widened glyph).
+                val rw = w * 0.72f
+                val rh = h * 0.84f
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset((w - rw) / 2f, (h - rh) / 2f),
+                    size = Size(rw, rh),
+                    cornerRadius = CornerRadius(w * 0.16f, w * 0.16f)
+                )
+            }
+            TemplateCategory.SQUARE -> {
+                val side = minOf(w, h) * 0.8f
+                drawRect(
+                    color = tint,
+                    topLeft = Offset((w - side) / 2f, (h - side) / 2f),
+                    size = Size(side, side)
+                )
+            }
+            TemplateCategory.STAR -> {
+                val path = Path()
+                starUnitPoints().forEachIndexed { index, point ->
+                    val px = point.x * w
+                    val py = point.y * h
+                    if (index == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                }
+                path.close()
+                drawPath(path, tint)
+            }
+            TemplateCategory.HORIZONTAL -> {
+                val gap = h * 0.12f
+                val halfH = (h - gap) / 2f
+                drawRect(
+                    color = tint,
+                    topLeft = Offset(0f, 0f),
+                    size = Size(w, halfH)
+                )
+                drawRect(
+                    color = tint,
+                    topLeft = Offset(0f, halfH + gap),
+                    size = Size(w, halfH)
+                )
+            }
+            TemplateCategory.VERTICAL -> {
+                val gap = w * 0.12f
+                val halfW = (w - gap) / 2f
+                drawRect(
+                    color = tint,
+                    topLeft = Offset(0f, 0f),
+                    size = Size(halfW, h)
+                )
+                drawRect(
+                    color = tint,
+                    topLeft = Offset(halfW + gap, 0f),
+                    size = Size(halfW, h)
+                )
+            }
+        }
+    }
+}
+
+private fun starUnitPoints(): List<Offset> {
+    val pts = mutableListOf<Offset>()
+    for (i in 0 until 10) {
+        val ang = -Math.PI / 2.0 + i * Math.PI / 5.0
+        val r = if (i % 2 == 0) 0.5f else 0.225f
+        pts.add(
+            Offset(
+                0.5f + kotlin.math.cos(ang).toFloat() * r,
+                0.5f + kotlin.math.sin(ang).toFloat() * r
+            )
+        )
+    }
+    return pts
+}
+
 private fun clippedUnitPolygon(diag: FloatArray): List<Offset> {
     // Shader diag uses y-up uv; canvas coords here are y-down normalized.
     val a = diag[0]
@@ -1491,6 +1716,16 @@ private fun LayoutThumbnail(
                     if (spec.backRadiusPx > 100f) 1.1f else spec.backRadiusPx / 720f
                 val frontRadiusFraction =
                     if (spec.frontRadiusPx > 100f) 1.1f else spec.frontRadiusPx / 720f
+                fun drawStar(rect: FloatArray, color: Color) {
+                    val path = Path()
+                    starUnitPoints().forEachIndexed { index, point ->
+                        val px = (rect[0] + point.x * rect[2]) * w
+                        val py = (rect[1] + point.y * rect[3]) * h
+                        if (index == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                    }
+                    path.close()
+                    drawPath(path, color)
+                }
                 fun drawPoly(poly: List<Offset>, color: Color) {
                     val path = Path()
                     poly.forEachIndexed { index, point ->
@@ -1505,23 +1740,31 @@ private fun LayoutThumbnail(
                 }
                 // Main (large) first, small on top of it.
                 if (primaryFront) {
-                    if (frontPoly != null) {
+                    if (spec.frontShape == ClipShape.STAR) {
+                        drawStar(spec.frontRect, Color(0xFFFF6B6B))
+                    } else if (frontPoly != null) {
                         drawPoly(frontPoly, Color(0xFFFF6B6B))
                     } else {
                         drawRect(spec.frontRect, frontRadiusFraction, Color(0xFFFF6B6B))
                     }
-                    if (backPoly != null) {
+                    if (spec.backShape == ClipShape.STAR) {
+                        drawStar(spec.backRect, Color(0xFF7FB2FF))
+                    } else if (backPoly != null) {
                         drawPoly(backPoly, Color(0xFF7FB2FF))
                     } else {
                         drawRect(spec.backRect, backRadiusFraction, Color(0xFF7FB2FF))
                     }
                 } else {
-                    if (backPoly != null) {
+                    if (spec.backShape == ClipShape.STAR) {
+                        drawStar(spec.backRect, Color(0xFF7FB2FF))
+                    } else if (backPoly != null) {
                         drawPoly(backPoly, Color(0xFF7FB2FF))
                     } else {
                         drawRect(spec.backRect, backRadiusFraction, Color(0xFF7FB2FF))
                     }
-                    if (frontPoly != null) {
+                    if (spec.frontShape == ClipShape.STAR) {
+                        drawStar(spec.frontRect, Color(0xFFFF6B6B))
+                    } else if (frontPoly != null) {
                         drawPoly(frontPoly, Color(0xFFFF6B6B))
                     } else {
                         drawRect(spec.frontRect, frontRadiusFraction, Color(0xFFFF6B6B))

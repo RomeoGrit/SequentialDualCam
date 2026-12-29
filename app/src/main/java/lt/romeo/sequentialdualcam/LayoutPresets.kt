@@ -1,36 +1,81 @@
 package lt.romeo.sequentialdualcam
 
 /**
- * Layout presets. Each preset is expressed as a "main" rect and a "small"
- * rect issued to the other camera; diagonal presets instead use full-frame
- * rects clipped by a diagonal half-plane. [primaryFront] picks which clip
- * gets the main side.
+ * Two-step layout presets: first pick a category (shape or split direction),
+ * then a sub-template. Each preset is expressed as a "main" rect and a
+ * "small" rect issued to the other camera; [primaryFront] picks which clip
+ * gets the main side. Shape categories place a shaped window (circle,
+ * rounded rect, square, star) at a corner or the centre over the full frame.
  *
  * Rects are [left, top, width, height] fractions of the 720x1280 canvas.
- * Diagonals are [A, B, C] in shader uv coords (x right, y up, 0..1):
- * a quad is discarded where A*x + B*y + C > 0.
  */
-enum class LayoutKind(val labelLt: String) {
-    INSET("Įdėtinis"),
-    BUBBLE("Burbuliukas"),
-    SQUARE_WINDOW("Kvadratas"),
-    INSET_TOP("Mažas virš."),
-    BUBBLE_CENTER("Burb. vidury"),
-    SQUARE_CENTER("Kvad. vidury"),
-    TOP_BOTTOM("Per pusę"),
-    SQUARE_ON_TOP("Kvad. viršuje"),
-    SQUARE_BOTTOM("Kvad. apačioj"),
-    TWO_THIRDS("2/3 viršuje"),
-    THIRD_TOP("1/3 viršuje"),
-    SIDE_BY_SIDE("Šalia"),
-    THIRD_LEFT("1/3 kairėje"),
-    THIRD_RIGHT("1/3 dešinėje"),
-    DIAGONAL_TL("Įstriža \\"),
-    DIAGONAL_TR("Įstriža /"),
-    DIAGONAL_STEEP("Staigi \\"),
-    DIAGONAL_SHALLOW("Lėkšta \\"),
-    STRIP_BOTTOM("Juosta apat."),
-    STRIP_TOP("Juosta virš.")
+enum class TemplateCategory(val labelLt: String) {
+    CIRCLE("Apskritimas"),
+    RECT("Stačiakampis"),
+    SQUARE("Kvadratas"),
+    STAR("Žvaigždė"),
+    HORIZONTAL("Horizontalus"),
+    VERTICAL("Vertikalus")
+}
+
+enum class ShapePos {
+    TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT, CENTER
+}
+
+enum class ClipShape {
+    RECT, CIRCLE, ROUNDED, SQUARE, STAR
+}
+
+enum class LayoutKind(
+    val labelLt: String,
+    val category: TemplateCategory,
+    val shapePos: ShapePos? = null,
+    val topFraction: Float = 0.5f,
+    val leftFraction: Float = 0.5f
+) {
+    // Circle windows (5)
+    CIRCLE_TL("Kair. virš.", TemplateCategory.CIRCLE, ShapePos.TOP_LEFT),
+    CIRCLE_TR("Deš. virš.", TemplateCategory.CIRCLE, ShapePos.TOP_RIGHT),
+    CIRCLE_BL("Kair. apač.", TemplateCategory.CIRCLE, ShapePos.BOTTOM_LEFT),
+    CIRCLE_BR("Deš. apač.", TemplateCategory.CIRCLE, ShapePos.BOTTOM_RIGHT),
+    CIRCLE_CENTER("Centre", TemplateCategory.CIRCLE, ShapePos.CENTER),
+
+    // Rounded-rectangle windows (5)
+    RECT_TL("Kair. virš.", TemplateCategory.RECT, ShapePos.TOP_LEFT),
+    RECT_TR("Deš. virš.", TemplateCategory.RECT, ShapePos.TOP_RIGHT),
+    RECT_BL("Kair. apač.", TemplateCategory.RECT, ShapePos.BOTTOM_LEFT),
+    RECT_BR("Deš. apač.", TemplateCategory.RECT, ShapePos.BOTTOM_RIGHT),
+    RECT_CENTER("Centre", TemplateCategory.RECT, ShapePos.CENTER),
+
+    // Square windows (5)
+    SQUARE_TL("Kair. virš.", TemplateCategory.SQUARE, ShapePos.TOP_LEFT),
+    SQUARE_TR("Deš. virš.", TemplateCategory.SQUARE, ShapePos.TOP_RIGHT),
+    SQUARE_BL("Kair. apač.", TemplateCategory.SQUARE, ShapePos.BOTTOM_LEFT),
+    SQUARE_BR("Deš. apač.", TemplateCategory.SQUARE, ShapePos.BOTTOM_RIGHT),
+    SQUARE_CENTER("Centre", TemplateCategory.SQUARE, ShapePos.CENTER),
+
+    // Star windows (5)
+    STAR_TL("Kair. virš.", TemplateCategory.STAR, ShapePos.TOP_LEFT),
+    STAR_TR("Deš. virš.", TemplateCategory.STAR, ShapePos.TOP_RIGHT),
+    STAR_BL("Kair. apač.", TemplateCategory.STAR, ShapePos.BOTTOM_LEFT),
+    STAR_BR("Deš. apač.", TemplateCategory.STAR, ShapePos.BOTTOM_RIGHT),
+    STAR_CENTER("Centre", TemplateCategory.STAR, ShapePos.CENTER),
+
+    // Horizontal splits: top fraction (7)
+    H_20("20/80", TemplateCategory.HORIZONTAL, topFraction = 0.2f),
+    H_25("25/75", TemplateCategory.HORIZONTAL, topFraction = 0.25f),
+    H_33("33/67", TemplateCategory.HORIZONTAL, topFraction = 1f / 3f),
+    H_50("50/50", TemplateCategory.HORIZONTAL, topFraction = 0.5f),
+    H_67("67/33", TemplateCategory.HORIZONTAL, topFraction = 2f / 3f),
+    H_75("75/25", TemplateCategory.HORIZONTAL, topFraction = 0.75f),
+    H_80("80/20", TemplateCategory.HORIZONTAL, topFraction = 0.8f),
+
+    // Vertical splits: left fraction (5)
+    V_25("25/75", TemplateCategory.VERTICAL, leftFraction = 0.25f),
+    V_33("33/67", TemplateCategory.VERTICAL, leftFraction = 1f / 3f),
+    V_50("50/50", TemplateCategory.VERTICAL, leftFraction = 0.5f),
+    V_67("67/33", TemplateCategory.VERTICAL, leftFraction = 2f / 3f),
+    V_75("75/25", TemplateCategory.VERTICAL, leftFraction = 0.75f)
 }
 
 class LayoutSpec(
@@ -41,10 +86,21 @@ class LayoutSpec(
     val frontRadiusPx: Float,
     val backDiag: FloatArray? = null,
     val frontDiag: FloatArray? = null,
-    val diagGapPx: Float = 0f
+    val diagGapPx: Float = 0f,
+    val backShape: ClipShape = ClipShape.RECT,
+    val frontShape: ClipShape = ClipShape.RECT
 )
 
 object Layouts {
+    fun defaultKind(category: TemplateCategory): LayoutKind = when (category) {
+        TemplateCategory.CIRCLE -> LayoutKind.CIRCLE_BR
+        TemplateCategory.RECT -> LayoutKind.RECT_BR
+        TemplateCategory.SQUARE -> LayoutKind.SQUARE_BR
+        TemplateCategory.STAR -> LayoutKind.STAR_BR
+        TemplateCategory.HORIZONTAL -> LayoutKind.H_50
+        TemplateCategory.VERTICAL -> LayoutKind.V_50
+    }
+
     fun spec(
         kind: LayoutKind,
         primaryFront: Boolean,
@@ -57,116 +113,65 @@ object Layouts {
         var mainRect = full
         var smallRect = full
         var smallRadiusPx = 0f
-        var mainDiag: FloatArray? = null
-        var smallDiag: FloatArray? = null
-        var diagGapPx = 0f
+        var smallShape = ClipShape.RECT
 
-        when (kind) {
-            LayoutKind.INSET -> {
-                val w = 0.40f
-                val h = 0.30f
-                val margin = 0.04f
-                smallRect = floatArrayOf(1f - margin - w, 1f - margin - h, w, h)
-                smallRadiusPx = 28f
+        when (kind.category) {
+            TemplateCategory.CIRCLE,
+            TemplateCategory.RECT,
+            TemplateCategory.SQUARE,
+            TemplateCategory.STAR -> {
+                val isCenter = kind.shapePos == ShapePos.CENTER
+                val (w, h) = when (kind.category) {
+                    TemplateCategory.CIRCLE,
+                    TemplateCategory.SQUARE -> {
+                        val sw = if (isCenter) 0.54f else 0.46f
+                        sw to sw * canvasAspect
+                    }
+                    TemplateCategory.STAR -> {
+                        val sw = if (isCenter) 0.56f else 0.48f
+                        sw to sw * canvasAspect
+                    }
+                    else -> {
+                        // Portrait 2:3 rectangle (width:height in pixels).
+                        if (isCenter) 0.48f to 0.405f else 0.42f to 0.355f
+                    }
+                }
+                val marginX = 0.05f
+                val marginY = 0.04f
+                val left = when (kind.shapePos) {
+                    ShapePos.TOP_LEFT, ShapePos.BOTTOM_LEFT -> marginX
+                    ShapePos.TOP_RIGHT, ShapePos.BOTTOM_RIGHT -> 1f - marginX - w
+                    else -> (1f - w) / 2f
+                }
+                val top = when (kind.shapePos) {
+                    ShapePos.TOP_LEFT, ShapePos.TOP_RIGHT -> marginY
+                    ShapePos.BOTTOM_LEFT, ShapePos.BOTTOM_RIGHT -> 1f - marginY - h
+                    else -> (1f - h) / 2f
+                }
+                smallRect = floatArrayOf(left, top, w, h)
+                smallRadiusPx = when (kind.category) {
+                    TemplateCategory.CIRCLE ->
+                        minOf(w * canvasWidth, h * canvasHeight) / 2f
+                    TemplateCategory.SQUARE -> 16f
+                    TemplateCategory.STAR -> 0f
+                    else -> 28f
+                }
+                smallShape = when (kind.category) {
+                    TemplateCategory.CIRCLE -> ClipShape.CIRCLE
+                    TemplateCategory.SQUARE -> ClipShape.SQUARE
+                    TemplateCategory.STAR -> ClipShape.STAR
+                    else -> ClipShape.ROUNDED
+                }
             }
-            LayoutKind.BUBBLE -> {
-                val w = 0.38f
-                val h = w * canvasAspect
-                val margin = 0.05f
-                smallRect = floatArrayOf(1f - margin - w, 1f - margin - h, w, h)
-                smallRadiusPx = minOf(w * canvasWidth, h * canvasHeight) / 2f
+            TemplateCategory.HORIZONTAL -> {
+                val tf = kind.topFraction
+                mainRect = floatArrayOf(0f, 0f, 1f, tf)
+                smallRect = floatArrayOf(0f, tf, 1f, 1f - tf)
             }
-            LayoutKind.SQUARE_WINDOW -> {
-                val w = 0.46f
-                val h = w * canvasAspect
-                val margin = 0.05f
-                smallRect = floatArrayOf(1f - margin - w, 1f - margin - h, w, h)
-                smallRadiusPx = 20f
-            }
-            LayoutKind.INSET_TOP -> {
-                val w = 0.40f
-                val h = 0.30f
-                val margin = 0.04f
-                smallRect = floatArrayOf(1f - margin - w, margin, w, h)
-                smallRadiusPx = 28f
-            }
-            LayoutKind.BUBBLE_CENTER -> {
-                val w = 0.52f
-                val h = w * canvasAspect
-                smallRect = floatArrayOf((1f - w) / 2f, (1f - h) / 2f, w, h)
-                smallRadiusPx = minOf(w * canvasWidth, h * canvasHeight) / 2f
-            }
-            LayoutKind.SQUARE_CENTER -> {
-                val w = 0.44f
-                val h = w * canvasAspect
-                smallRect = floatArrayOf((1f - w) / 2f, (1f - h) / 2f, w, h)
-                smallRadiusPx = 20f
-            }
-            LayoutKind.TOP_BOTTOM -> {
-                mainRect = floatArrayOf(0f, 0f, 1f, 0.5f)
-                smallRect = floatArrayOf(0f, 0.5f, 1f, 0.5f)
-            }
-            LayoutKind.SQUARE_ON_TOP -> {
-                val topH = canvasAspect
-                smallRect = floatArrayOf(0f, 0f, 1f, topH)
-                mainRect = floatArrayOf(0f, topH, 1f, 1f - topH)
-            }
-            LayoutKind.SQUARE_BOTTOM -> {
-                val bottomH = canvasAspect
-                mainRect = floatArrayOf(0f, 0f, 1f, 1f - bottomH)
-                smallRect = floatArrayOf(0f, 1f - bottomH, 1f, bottomH)
-            }
-            LayoutKind.TWO_THIRDS -> {
-                mainRect = floatArrayOf(0f, 0f, 1f, 2f / 3f)
-                smallRect = floatArrayOf(0f, 2f / 3f, 1f, 1f / 3f)
-            }
-            LayoutKind.THIRD_TOP -> {
-                smallRect = floatArrayOf(0f, 0f, 1f, 1f / 3f)
-                mainRect = floatArrayOf(0f, 1f / 3f, 1f, 2f / 3f)
-            }
-            LayoutKind.SIDE_BY_SIDE -> {
-                mainRect = floatArrayOf(0f, 0f, 0.5f, 1f)
-                smallRect = floatArrayOf(0.5f, 0f, 0.5f, 1f)
-            }
-            LayoutKind.THIRD_LEFT -> {
-                smallRect = floatArrayOf(0f, 0f, 1f / 3f, 1f)
-                mainRect = floatArrayOf(1f / 3f, 0f, 2f / 3f, 1f)
-            }
-            LayoutKind.THIRD_RIGHT -> {
-                mainRect = floatArrayOf(0f, 0f, 2f / 3f, 1f)
-                smallRect = floatArrayOf(2f / 3f, 0f, 1f / 3f, 1f)
-            }
-            LayoutKind.DIAGONAL_TL -> {
-                // Line from top-left to bottom-right; main below-left.
-                mainDiag = floatArrayOf(1f, 1f, -1f)
-                smallDiag = floatArrayOf(-1f, -1f, 1f)
-                diagGapPx = 10f
-            }
-            LayoutKind.DIAGONAL_TR -> {
-                // Line from bottom-left to top-right; main above.
-                mainDiag = floatArrayOf(1f, -1f, 0f)
-                smallDiag = floatArrayOf(-1f, 1f, 0f)
-                diagGapPx = 10f
-            }
-            LayoutKind.DIAGONAL_STEEP -> {
-                // Steep line through (0,1)-(0.35,0); small left triangle.
-                mainDiag = floatArrayOf(-1f, -0.35f, 0.35f)
-                smallDiag = floatArrayOf(1f, 0.35f, -0.35f)
-                diagGapPx = 10f
-            }
-            LayoutKind.DIAGONAL_SHALLOW -> {
-                // Shallow line through (0,0.65)-(1,0); small bottom-left.
-                mainDiag = floatArrayOf(-0.65f, -1f, 0.65f)
-                smallDiag = floatArrayOf(0.65f, 1f, -0.65f)
-                diagGapPx = 10f
-            }
-            LayoutKind.STRIP_BOTTOM -> {
-                smallRect = floatArrayOf(0f, 0.8f, 1f, 0.2f)
-                smallRadiusPx = 12f
-            }
-            LayoutKind.STRIP_TOP -> {
-                smallRect = floatArrayOf(0f, 0f, 1f, 0.2f)
-                smallRadiusPx = 12f
+            TemplateCategory.VERTICAL -> {
+                val lf = kind.leftFraction
+                mainRect = floatArrayOf(0f, 0f, lf, 1f)
+                smallRect = floatArrayOf(lf, 0f, 1f - lf, 1f)
             }
         }
 
@@ -176,9 +181,8 @@ object Layouts {
                 frontRect = mainRect,
                 backRadiusPx = smallRadiusPx,
                 frontRadiusPx = 0f,
-                backDiag = smallDiag,
-                frontDiag = mainDiag,
-                diagGapPx = diagGapPx
+                backShape = smallShape,
+                frontShape = ClipShape.RECT
             )
         } else {
             LayoutSpec(
@@ -186,9 +190,8 @@ object Layouts {
                 frontRect = smallRect,
                 backRadiusPx = 0f,
                 frontRadiusPx = smallRadiusPx,
-                backDiag = mainDiag,
-                frontDiag = smallDiag,
-                diagGapPx = diagGapPx
+                backShape = ClipShape.RECT,
+                frontShape = smallShape
             )
         }
     }

@@ -1,5 +1,7 @@
 package lt.romeo.sequentialdualcam.merger
 
+import lt.romeo.sequentialdualcam.ClipShape
+
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaExtractor
@@ -30,11 +32,14 @@ class MergeRequest(
     val backDiag: FloatArray? = null,
     val frontDiag: FloatArray? = null,
     val diagGapPx: Float = 0f,
+    val backShape: ClipShape = ClipShape.RECT,
+    val frontShape: ClipShape = ClipShape.RECT,
     val backAudioGain: Float = 0.55f,
     val frontAudioGain: Float = 1.0f,
     val audioSource: AudioSource = AudioSource.BOTH,
     val musicPath: String? = null,
     val musicGain: Float = 0.35f,
+    val musicStartOffsetMs: Long = 0L,
     val bitRate: Int = 6_000_000,
     val frameRate: Int = 30
 )
@@ -395,7 +400,8 @@ class ClipMerger(
         backGain: Float,
         frontGain: Float,
         music: PcmTrack? = null,
-        musicGain: Float = 0f
+        musicGain: Float = 0f,
+        musicStartOffsetMs: Long = 0L
     ): ShortArray {
         fun framesOf(track: PcmTrack?): Int =
             if (track == null || !track.available || track.channels != channels) {
@@ -448,9 +454,11 @@ class ClipMerger(
         if (music != null && music.available && musicGain > 0f && totalFrames > 0) {
             val srcFrames = framesOf(music)
             if (srcFrames > 0) {
+                val offsetSrcFrames =
+                    (musicStartOffsetMs.toDouble() * music.sampleRate / 1000.0)
                 for (frame in 0 until totalFrames) {
                     val srcPos =
-                        (frame.toDouble() * music.sampleRate / sampleRate) % srcFrames
+                        (offsetSrcFrames + frame.toDouble() * music.sampleRate / sampleRate) % srcFrames
                     val i0 = srcPos.toInt()
                     val i1 = (i0 + 1) % srcFrames
                     val frac = (srcPos - i0).toFloat()
@@ -519,7 +527,8 @@ class ClipMerger(
                     pcmBack, pcmFront, mixSampleRate, mixChannels,
                     backGain, frontGain,
                     music = pcmMusic,
-                    musicGain = request.musicGain
+                    musicGain = request.musicGain,
+                    musicStartOffsetMs = request.musicStartOffsetMs
                 )
             } else {
                 null
@@ -734,7 +743,8 @@ class ClipMerger(
                         canvasWidth = request.width,
                         canvasHeight = request.height,
                         radiusPx = request.backRadiusPx,
-                        diag = request.backDiag
+                        diag = request.backDiag,
+                        star = request.backShape == ClipShape.STAR
                     )
                 }
                 fun drawFront() {
@@ -748,7 +758,8 @@ class ClipMerger(
                         canvasWidth = request.width,
                         canvasHeight = request.height,
                         radiusPx = request.frontRadiusPx,
-                        diag = request.frontDiag
+                        diag = request.frontDiag,
+                        star = request.frontShape == ClipShape.STAR
                     )
                 }
                 if (request.primaryFront) {

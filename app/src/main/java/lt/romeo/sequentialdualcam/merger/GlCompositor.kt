@@ -29,7 +29,7 @@ class GlCompositor {
     private var solidUniform = 0
 
     private val positions: FloatBuffer = makeFloatBuffer(RECT_MAX * 4 * 2)
-    private val uvs: FloatBuffer = makeFloatBuffer(4 * 2)
+    private val uvs: FloatBuffer = makeFloatBuffer(RECT_MAX * 4 * 2)
 
     init {
         program = createProgram(VERTEX_SHADER, FRAGMENT_SHADER)
@@ -86,7 +86,8 @@ class GlCompositor {
         radiusPx: Float,
         diag: FloatArray? = null,
         diagGap: Float = 0f,
-        solid: Boolean = false
+        solid: Boolean = false,
+        star: Boolean = false
     ) {
         val left = rectNorm[0]
         val top = rectNorm[1]
@@ -99,11 +100,45 @@ class GlCompositor {
         val yTop = 1f - top * 2f
         val yBottom = 1f - (top + height) * 2f
 
-        positions.clear()
-        positions.put(floatArrayOf(x0, yBottom, x1, yBottom, x0, yTop, x1, yTop))
+        val vertexCount: Int
+        if (star) {
+            // Decagon star fan (alternating outer/inner radii) inside the
+            // bounding rect; texture is sampled by normalized uv.
+            positions.clear()
+            uvs.clear()
+            val minPx = minOf(width * canvasWidth, height * canvasHeight)
+            val rx = (minPx / 2f) / (width * canvasWidth)
+            val ry = (minPx / 2f) / (height * canvasHeight)
+            fun addVert(nx: Float, ny: Float) {
+                val u = 0.5f + nx
+                val v = 0.5f + ny
+                positions.put(
+                    floatArrayOf(
+                        (left + u * width) * 2f - 1f,
+                        1f - (top + (0.5f - ny) * height) * 2f
+                    )
+                )
+                uvs.put(floatArrayOf(u, v))
+            }
+            addVert(0f, 0f)
+            for (i in 0..10) {
+                val idx = i % 10
+                val ang = (Math.PI / 2.0 + idx * Math.PI / 5.0).toFloat()
+                val r = if (idx % 2 == 0) 1f else 0.45f
+                addVert(
+                    kotlin.math.cos(ang) * rx * r,
+                    kotlin.math.sin(ang) * ry * r
+                )
+            }
+            vertexCount = 12
+        } else {
+            positions.clear()
+            positions.put(floatArrayOf(x0, yBottom, x1, yBottom, x0, yTop, x1, yTop))
+            uvs.clear()
+            uvs.put(floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f))
+            vertexCount = 4
+        }
         positions.position(0)
-        uvs.clear()
-        uvs.put(floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f))
         uvs.position(0)
 
         val swapped = rotationDeg == 90 || rotationDeg == 270
@@ -140,7 +175,11 @@ class GlCompositor {
         GLES20.glVertexAttribPointer(posAttr, 2, GLES20.GL_FLOAT, false, 0, positions)
         GLES20.glEnableVertexAttribArray(uvAttr)
         GLES20.glVertexAttribPointer(uvAttr, 2, GLES20.GL_FLOAT, false, 0, uvs)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GLES20.glDrawArrays(
+            if (star) GLES20.GL_TRIANGLE_FAN else GLES20.GL_TRIANGLE_STRIP,
+            0,
+            vertexCount
+        )
         GLES20.glDisableVertexAttribArray(posAttr)
         GLES20.glDisableVertexAttribArray(uvAttr)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, 0)
