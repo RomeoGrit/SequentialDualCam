@@ -1,6 +1,8 @@
 package lt.romeo.sequentialdualcam.music
 
 import android.media.MediaPlayer
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,6 +24,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -92,43 +97,75 @@ fun MusicPickerDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.85f),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 20.dp, bottomEnd = 20.dp),
+            color = Color(0xFF17171E)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(top = 10.dp)
+                        .size(width = 40.dp, height = 4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Color.White.copy(alpha = 0.18f))
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        Icons.Filled.MusicNote,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "Pasirink muziką",
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(Color(0xFFFF3B5C), Color(0xFFFF7A18))
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Filled.MusicNote,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Muzika",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                        Text(
+                            tracks.firstOrNull()?.source?.takeIf { it.isNotBlank() }?.let { "Šaltinis: $it" }
+                                ?: "Šaltinis: FreeToUse + Archive.org",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF9CA0AE),
+                            maxLines = 1
+                        )
+                    }
                     IconButton(onClick = {
                         stopPreview()
                         onDismiss()
                     }) {
-                        Icon(Icons.Filled.Close, contentDescription = "Uždaryti")
+                        Icon(Icons.Filled.Close, contentDescription = "Uždaryti", tint = Color.White)
                     }
                 }
 
                 OutlinedTextField(
                     value = searchInput,
                     onValueChange = { searchInput = it },
-                    placeholder = { Text("Ieškoti takelių...") },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    placeholder = { Text("Ieškoti takelių...", color = Color(0xFF9CA0AE)) },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = Color(0xFF9CA0AE)) },
                     trailingIcon = {
                         IconButton(onClick = { submittedQuery = searchInput.trim() }) {
-                            Icon(Icons.Filled.Search, contentDescription = "Ieškoti")
+                            Icon(Icons.Filled.Search, contentDescription = "Ieškoti", tint = Color.White)
                         }
                     },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -139,42 +176,67 @@ fun MusicPickerDialog(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp),
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color(0xFF23232E),
+                        unfocusedContainerColor = Color(0xFF23232E),
+                        focusedBorderColor = Color(0xFFFF3B5C),
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.08f),
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        cursorColor = Color(0xFFFF3B5C)
+                    )
                 )
 
-                Text(
-                    tracks.firstOrNull()?.source?.takeIf { it.isNotBlank() }?.let { "Šaltinis: $it" }
-                        ?: "Šaltinis: FreeToUse + Archive.org",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                )
+                Spacer(Modifier.height(6.dp))
 
                 val sliderTrack = offsetTrack
                 if (sliderTrack != null && sliderTrack.duration > 0) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF23232E))
+                            .border(
+                                1.dp,
+                                Color.White.copy(alpha = 0.08f),
+                                RoundedCornerShape(14.dp)
+                            )
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                "Fragmento pradžia",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                sliderTrack.title,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f)
                             )
-                            Spacer(Modifier.weight(1f))
                             Text(
                                 formatDuration((offsetMs / 1000).toInt()),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFFF7A18)
                             )
                         }
+                        Text(
+                            "Fragmento pradžia",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF9CA0AE)
+                        )
                         Slider(
                             value = (offsetMs / 1000f).coerceIn(0f, sliderTrack.duration.toFloat()),
                             onValueChange = { sec ->
                                 offsetMs = (sec * 1000f).toLong()
                                 runCatching { previewPlayer?.seekTo(offsetMs.toInt()) }
                             },
-                            valueRange = 0f..sliderTrack.duration.toFloat()
+                            valueRange = 0f..sliderTrack.duration.toFloat(),
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color.White,
+                                activeTrackColor = Color(0xFFFF3B5C),
+                                inactiveTrackColor = Color.White.copy(alpha = 0.15f)
+                            )
                         )
                     }
                 }
@@ -222,16 +284,31 @@ fun MusicPickerDialog(
                         }
                     }
                     else -> {
-                        TextButton(
-                            onClick = {
-                                stopPreview()
-                                onSelect(null, 0L)
-                            },
-                            modifier = Modifier.padding(horizontal = 8.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF23232E))
+                                .border(
+                                    1.dp,
+                                    Color.White.copy(alpha = 0.08f),
+                                    RoundedCornerShape(14.dp)
+                                )
+                                .clickable {
+                                    stopPreview()
+                                    onSelect(null, 0L)
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Filled.Close, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Be muzikos")
+                            Icon(Icons.Filled.Close, contentDescription = null, tint = Color(0xFF9CA0AE))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "Be muzikos",
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                         val displayTracks = if (offsetTrack != null) {
                             val current = tracks.firstOrNull { it.id == offsetTrack?.id }
@@ -318,10 +395,21 @@ private fun MusicTrackItem(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
+            .padding(vertical = 5.dp)
             .alpha(if (dimmed) 0.45f else 1f)
             .clickable { if (dimmed) onPreview() else onSelect() },
-        shape = RoundedCornerShape(12.dp)
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isCurrent) Color(0xFF2B1E26) else Color(0xFF23232E)
+        ),
+        border = if (isCurrent) {
+            androidx.compose.foundation.BorderStroke(
+                1.5.dp,
+                Brush.horizontalGradient(listOf(Color(0xFFFF3B5C), Color(0xFFFF7A18)))
+            )
+        } else {
+            null
+        }
     ) {
         Row(
             modifier = Modifier
@@ -329,13 +417,27 @@ private fun MusicTrackItem(
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            FilledTonalIconButton(
-                onClick = { if (isPreviewing) onStopPreview() else onPreview() },
-                modifier = Modifier.size(40.dp)
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        if (isCurrent) {
+                            Brush.horizontalGradient(
+                                listOf(Color(0xFFFF3B5C), Color(0xFFFF7A18))
+                            )
+                        } else {
+                            Brush.linearGradient(listOf(Color(0xFF34343F), Color(0xFF26262F)))
+                        }
+                    )
+                    .clickable { if (isPreviewing) onStopPreview() else onPreview() },
+                contentAlignment = Alignment.Center
             ) {
                 Icon(
                     if (isPreviewing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = if (isPreviewing) "Sustabdyti" else "Klausytis"
+                    contentDescription = if (isPreviewing) "Sustabdyti" else "Klausytis",
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp)
                 )
             }
 
@@ -345,7 +447,8 @@ private fun MusicTrackItem(
                 Text(
                     track.title,
                     style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
                     maxLines = 1
                 )
                 val details = buildString {
@@ -358,14 +461,15 @@ private fun MusicTrackItem(
                 Text(
                     details,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Color(0xFF9CA0AE),
                     maxLines = 1
                 )
                 if (track.tags.isNotBlank()) {
                     Text(
                         track.tags,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = if (isCurrent) Color(0xFFFF7A18) else Color(0xFFFF7A18).copy(alpha = 0.75f),
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1
                     )
                 }
@@ -374,12 +478,26 @@ private fun MusicTrackItem(
             Spacer(Modifier.width(8.dp))
 
             if (isCurrent) {
-                Button(
-                    onClick = onSelect,
-                    modifier = Modifier.height(36.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                Box(
+                    modifier = Modifier
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(Color(0xFFFF3B5C), Color(0xFFFF7A18))
+                            )
+                        )
+                        .clickable { onSelect() }
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text("Pasirinkti", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    Text(
+                        "Pasirinkti",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1
+                    )
                 }
             }
         }

@@ -95,8 +95,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.geometry.CornerRadius
@@ -164,6 +166,90 @@ private enum class Phase {
     Ready, Merging, Done, Error
 }
 
+// Kūrėjų stiliaus paletė: ryškus akcentas, tamsūs paviršiai.
+private val CreatorPink = Color(0xFFFF3B5C)
+private val CreatorOrange = Color(0xFFFF7A18)
+private val CreatorSheet = Color(0xFF17171E)
+private val CreatorCard = Color(0xFF23232E)
+private val CreatorSubtle = Color(0xFF9CA0AE)
+
+private fun creatorGradient(): Brush =
+    Brush.horizontalGradient(listOf(CreatorPink, CreatorOrange))
+
+@Composable
+private fun CreatorActionTile(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    highlighted: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .then(if (enabled) Modifier.clickable { onClick() } else Modifier)
+            .alpha(if (enabled) 1f else 0.45f)
+            .padding(vertical = 4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .clip(CircleShape)
+                .then(
+                    if (highlighted) Modifier.background(creatorGradient())
+                    else Modifier.background(CreatorCard)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        Text(
+            label,
+            color = Color.White,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun CreatorSecondaryButton(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .height(50.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(CreatorCard)
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                label,
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
+    }
+}
+
 @Composable
 private fun AudioSourceRow(
     audioSource: AudioSource,
@@ -176,37 +262,73 @@ private fun AudioSourceRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            "Garsas:",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.labelMedium
+            "Garsas",
+            color = Color.White,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold
         )
-        AudioSource.entries.forEach { src ->
-            val label = when (src) {
-                AudioSource.SCENE -> "Scena"
-                AudioSource.FACE -> "Veidas"
-                AudioSource.BOTH -> "Abu"
-            }
-            FilterChip(
-                selected = audioSource == src,
-                onClick = { onSelectSource(src) },
-                label = { Text(label, style = MaterialTheme.typography.labelMedium) }
-            )
-        }
-        Spacer(Modifier.weight(1f))
-        FilledTonalIconButton(
-            onClick = onMusicClick,
-            modifier = Modifier.size(36.dp)
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color.Black.copy(alpha = 0.35f))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Icon(
-                Icons.Filled.MusicNote,
-                contentDescription = "Foninė muzika",
-                modifier = Modifier.size(18.dp),
-                tint = if (hasSelectedMusic) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
+            AudioSource.entries.forEach { src ->
+                val label = when (src) {
+                    AudioSource.SCENE -> "Scena"
+                    AudioSource.FACE -> "Veidas"
+                    AudioSource.BOTH -> "Abu"
                 }
-            )
+                val selected = audioSource == src
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .then(if (selected) Modifier.background(Color.White) else Modifier)
+                        .clickable { onSelectSource(src) }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) Color.Black else CreatorSubtle,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .then(
+                    if (hasSelectedMusic) Modifier.background(creatorGradient())
+                    else Modifier.background(CreatorCard)
+                )
+                .clickable { onMusicClick() }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Filled.MusicNote,
+                    contentDescription = "Foninė muzika",
+                    modifier = Modifier.size(18.dp),
+                    tint = if (hasSelectedMusic) Color.White else CreatorSubtle
+                )
+                if (hasSelectedMusic) {
+                    Spacer(Modifier.width(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                    )
+                }
+            }
         }
     }
 }
@@ -567,12 +689,22 @@ private fun SequentialDualCamApp() {
                 }
             }
             Spacer(Modifier.width(12.dp))
-            Text(
-                "SequentialDualCam",
-                color = MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.weight(1f)
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "SequentialDualCam",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
+                )
+                Text(
+                    "Scena + veidas • 9:16",
+                    color = CreatorSubtle,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1
+                )
+            }
+
         }
 
         Box(
@@ -901,47 +1033,74 @@ private fun SequentialDualCamApp() {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                    .background(CreatorSheet)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .size(width = 40.dp, height = 4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Color.White.copy(alpha = 0.18f))
+                )
                 if (phase == Phase.Ready || (phase == Phase.Done && editingMode)) {
-                    Text(
-                        "Pasirink išdėstymą ir sujunk",
-                        color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            "Išdėstymas",
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            "2 žingsnis — parink langą ir sujunk",
+                            color = CreatorSubtle,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(TemplateCategory.entries.toList()) { cat ->
                             val selected = templateCategory == cat
-                            FilledTonalIconButton(
-                                onClick = {
-                                    templateCategory = cat
-                                    layoutKind = Layouts.defaultKind(cat)
-                                },
-                                modifier = Modifier.size(44.dp),
-                                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                    containerColor = if (selected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceVariant
-                                    },
-                                    contentColor = if (selected) {
-                                        MaterialTheme.colorScheme.onPrimary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        templateCategory = cat
+                                        layoutKind = Layouts.defaultKind(cat)
                                     }
-                                )
+                                    .padding(vertical = 2.dp)
                             ) {
-                                CategoryGlyph(
-                                    category = cat,
-                                    tint = if (selected) {
-                                        MaterialTheme.colorScheme.onPrimary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
+                                Box(
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .then(
+                                            if (selected) Modifier.background(creatorGradient())
+                                            else Modifier.background(CreatorCard)
+                                        )
+                                        .then(
+                                            if (selected) Modifier else Modifier.border(
+                                                1.dp,
+                                                Color.White.copy(alpha = 0.08f),
+                                                RoundedCornerShape(16.dp)
+                                            )
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CategoryGlyph(
+                                        category = cat,
+                                        tint = if (selected) Color.White else CreatorSubtle
+                                    )
+                                }
+                                Text(
+                                    cat.labelLt,
+                                    color = if (selected) Color.White else CreatorSubtle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1
                                 )
                             }
                         }
@@ -952,24 +1111,32 @@ private fun SequentialDualCamApp() {
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                "Scena:",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                "Fokusas",
+                                color = CreatorSubtle,
                                 style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
                                 maxLines = 1
                             )
                             val sceneIconColor = Color.White
                             val faceIconColor = Color(0xFF8F98A3)
-                            FilledTonalButton(
-                                enabled = !busy,
-                                onClick = { primaryFront = !primaryFront },
-                                modifier = Modifier.size(56.dp),
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(4.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(60.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(CreatorCard)
+                                    .border(
+                                        1.dp,
+                                        Color.White.copy(alpha = 0.08f),
+                                        RoundedCornerShape(18.dp)
+                                    )
+                                    .then(if (!busy) Modifier.clickable { primaryFront = !primaryFront } else Modifier)
+                                    .padding(8.dp),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Canvas(modifier = Modifier.size(28.dp)) {
+                                Canvas(modifier = Modifier.size(30.dp)) {
                                     val w = size.width
                                     val h = size.height
                                     if (primaryFront) {
@@ -1030,34 +1197,78 @@ private fun SequentialDualCamApp() {
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center,
+                            horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            FilledTonalIconButton(
-                                onClick = { firstFront = !firstFront },
-                                modifier = Modifier.size(56.dp)
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { firstFront = !firstFront }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
                             ) {
-                                Icon(
-                                    if (firstFront) {
-                                        Icons.Filled.Face
-                                    } else {
-                                        Icons.Filled.Image
-                                    },
-                                    contentDescription = if (firstFront) {
-                                        "Pirma filmuojamas veidas"
-                                    } else {
-                                        "Pirma filmuojama scena"
-                                    },
-                                    modifier = Modifier.size(28.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(CircleShape)
+                                        .background(CreatorCard)
+                                        .border(
+                                            1.dp,
+                                            Color.White.copy(alpha = 0.08f),
+                                            CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        if (firstFront) {
+                                            Icons.Filled.Face
+                                        } else {
+                                            Icons.Filled.Image
+                                        },
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                }
+                                Text(
+                                    if (firstFront) "Veidas" else "Scena",
+                                    color = CreatorSubtle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
-                            Spacer(Modifier.width(24.dp))
                             ShutterButton(
                                 recording = false,
                                 enabled = true,
                                 onClick = { startFirstTake() }
                             )
-                            Spacer(Modifier.width(80.dp))
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Transparent),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        "1/2",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 16.sp
+                                    )
+                                }
+                                Text(
+                                    "Pirmas",
+                                    color = CreatorSubtle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                     Phase.RecordingFirst -> {
@@ -1128,27 +1339,39 @@ private fun SequentialDualCamApp() {
                             onSelectSource = { audioSource = it },
                             onMusicClick = { showMusicPicker = true }
                         )
-                        Button(
-                            onClick = { mergeNow() },
-                            modifier = Modifier.fillMaxWidth()
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(54.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(creatorGradient())
+                                .clickable { mergeNow() },
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Filled.Merge, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Sujungti į vieną video")
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Filled.Merge,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "Sujungti į vieną video",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(
+                            CreatorSecondaryButton(
+                                label = "Iš naujo",
+                                icon = Icons.Filled.Refresh,
                                 onClick = { resetAll() },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    Icons.Filled.Refresh,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurface
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text("Iš naujo", color = MaterialTheme.colorScheme.onSurface)
-                            }
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
                     }
                     Phase.Merging -> {
@@ -1158,28 +1381,24 @@ private fun SequentialDualCamApp() {
                         if (editingMode) {
                             // Editing: show re-film options + merge button.
                             Text(
-                                "Perfilmuoti:",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.labelMedium
+                                "Perfilmuoti",
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                FilledTonalButton(
+                                CreatorSecondaryButton(
+                                    label = "Sceną",
+                                    icon = Icons.Filled.Videocam,
                                     onClick = {
                                         editingMode = false
                                         startFirstTake()
                                     },
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Videocam,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Sceną", maxLines = 1)
-                                }
-                                FilledTonalButton(
+                                    modifier = Modifier.weight(1f)
+                                )
+                                CreatorSecondaryButton(
+                                    label = "Veidą",
+                                    icon = Icons.Filled.Face,
                                     onClick = {
                                         editingMode = false
                                         if (firstFile != null) {
@@ -1191,17 +1410,8 @@ private fun SequentialDualCamApp() {
                                             }
                                         }
                                     },
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Face,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Veidą", maxLines = 1)
-                                }
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
                             AudioSourceRow(
                                 audioSource = audioSource,
@@ -1210,172 +1420,81 @@ private fun SequentialDualCamApp() {
                                 onMusicClick = { showMusicPicker = true }
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Button(
-                                    onClick = { mergeNow(); editingMode = false },
-                                    modifier = Modifier.weight(1f)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(50.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(creatorGradient())
+                                        .clickable { mergeNow(); editingMode = false },
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Filled.Merge, contentDescription = null)
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Perkurti", maxLines = 1)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            Icons.Filled.Merge,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            "Perkurti",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
-                                OutlinedButton(
+                                CreatorSecondaryButton(
+                                    label = "Atšaukti",
+                                    icon = Icons.Filled.Close,
                                     onClick = { editingMode = false },
                                     modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Close,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Atšaukti", color = MaterialTheme.colorScheme.onSurface)
-                                }
+                                )
                             }
                         } else {
-                            // Done: result shown, all actions in one compact row.
+                            // Done: ryškios kūrėjo plytelės vienoje eilutėje.
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.Top,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                FilledTonalButton(
-                                    enabled = !savedToGallery,
-                                    onClick = {
-                                        val file = resultFile
-                                        if (file != null) {
-                                            savedToGallery = saveToGallery(context, file)
+                                Box(Modifier.weight(1f)) {
+                                    CreatorActionTile(
+                                        label = if (savedToGallery) "Išsaugota" else "Į galeriją",
+                                        icon = Icons.Filled.Check,
+                                        highlighted = true,
+                                        enabled = !savedToGallery,
+                                        onClick = {
+                                            val file = resultFile
+                                            if (file != null) {
+                                                savedToGallery = saveToGallery(context, file)
+                                            }
                                         }
-                                    },
-                                    modifier = Modifier.weight(1f).height(62.dp),
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = ButtonDefaults.filledTonalButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.primary,
-                                        contentColor = MaterialTheme.colorScheme.onPrimary
-                                    ),
-                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)
-                                ) {
-                                    Column(
-                                        modifier = Modifier.height(48.dp).offset(y = 2.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Top
-                                    ) {
-                                        Box(
-                                            modifier = Modifier.size(24.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                        Icon(
-                                            Icons.Filled.Check,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                        }
-                                        Spacer(Modifier.height(3.dp))
-                                        Text(
-                                            if (savedToGallery) "Išsaugota" else "Į galeriją",
-                                            fontSize = 10.sp,
-                                            lineHeight = 12.sp,
-                                            maxLines = 1
-                                        )
-                                    }
+                                    )
                                 }
-                                FilledTonalButton(
-                                    onClick = { resultFile?.let { shareVideo(context, it) } },
-                                    modifier = Modifier.weight(1f).height(62.dp),
-                                    shape = RoundedCornerShape(14.dp),
-                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)
-                                ) {
-                                    Column(
-                                        modifier = Modifier.height(48.dp).offset(y = 2.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Top
-                                    ) {
-                                        Box(
-                                            modifier = Modifier.size(24.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                        Icon(
-                                            Icons.Filled.Share,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(22.dp),
-                                            tint = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        }
-                                        Spacer(Modifier.height(3.dp))
-                                        Text(
-                                            "Dalintis",
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            fontSize = 10.sp,
-                                            lineHeight = 12.sp,
-                                            maxLines = 1
-                                        )
-                                    }
+                                Box(Modifier.weight(1f)) {
+                                    CreatorActionTile(
+                                        label = "Dalintis",
+                                        icon = Icons.Filled.Share,
+                                        onClick = { resultFile?.let { shareVideo(context, it) } }
+                                    )
                                 }
-                                FilledTonalButton(
-                                    onClick = {
-                                        templateCategory = layoutKind.category
-                                        editingMode = true
-                                    },
-                                    modifier = Modifier.weight(1f).height(62.dp),
-                                    shape = RoundedCornerShape(14.dp),
-                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)
-                                ) {
-                                    Column(
-                                        modifier = Modifier.height(48.dp).offset(y = 2.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Top
-                                    ) {
-                                        Box(
-                                            modifier = Modifier.size(24.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                        Icon(
-                                            Icons.Filled.Edit,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(22.dp),
-                                            tint = MaterialTheme.colorScheme.onSurface
-                                        )
+                                Box(Modifier.weight(1f)) {
+                                    CreatorActionTile(
+                                        label = "Redaguoti",
+                                        icon = Icons.Filled.Edit,
+                                        onClick = {
+                                            editingMode = true
                                         }
-                                        Spacer(Modifier.height(3.dp))
-                                        Text(
-                                            "Redaguoti",
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            fontSize = 10.sp,
-                                            lineHeight = 12.sp,
-                                            maxLines = 1
-                                        )
-                                    }
+                                    )
                                 }
-                                FilledTonalButton(
-                                    onClick = { resetAll() },
-                                    modifier = Modifier.weight(1f).height(62.dp),
-                                    shape = RoundedCornerShape(14.dp),
-                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)
-                                ) {
-                                    Column(
-                                        modifier = Modifier.height(48.dp).offset(y = 2.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Top
-                                    ) {
-                                        Box(
-                                            modifier = Modifier.size(24.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                        Icon(
-                                            Icons.Filled.Refresh,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(22.dp),
-                                            tint = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        }
-                                        Spacer(Modifier.height(3.dp))
-                                        Text(
-                                            "Iš naujo",
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            fontSize = 10.sp,
-                                            lineHeight = 12.sp,
-                                            maxLines = 1
-                                        )
-                                    }
+                                Box(Modifier.weight(1f)) {
+                                    CreatorActionTile(
+                                        label = "Iš naujo",
+                                        icon = Icons.Filled.Refresh,
+                                        onClick = { resetAll() }
+                                    )
                                 }
                             }
                         }
@@ -1482,26 +1601,29 @@ private fun SequentialDualCamApp() {
 private fun ShutterButton(recording: Boolean, enabled: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .shadow(8.dp, CircleShape)
-            .size(76.dp)
+            .shadow(12.dp, CircleShape, ambientColor = Color.Red.copy(alpha = 0.45f))
+            .size(80.dp)
             .clip(CircleShape)
-            .border(5.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-            .clickable(enabled = enabled) { onClick() },
+            .background(Color.White)
+            .clickable(enabled = enabled) { onClick() }
+            .padding(5.dp)
+            .clip(CircleShape)
+            .background(Color(0xFF0D0D12)),
         contentAlignment = Alignment.Center
     ) {
         if (recording) {
             Box(
                 Modifier
                     .size(30.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color.Red)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(CreatorPink)
             )
         } else {
             Box(
                 Modifier
-                    .size(58.dp)
+                    .size(60.dp)
                     .clip(CircleShape)
-                    .background(Color.Red)
+                    .background(creatorGradient())
             )
         }
     }
@@ -1667,20 +1789,28 @@ private fun LayoutThumbnail(
     }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
-            .width(64.dp)
+            .width(68.dp)
             .clickable(enabled = enabled) { onClick() }
     ) {
         Box(
             modifier = Modifier
-                .width(56.dp)
-                .height(84.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.surface)
+                .width(60.dp)
+                .height(88.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(CreatorCard)
                 .border(
                     if (selected) 2.dp else 1.dp,
-                    if (selected) MaterialTheme.colorScheme.primary else Color.DarkGray,
-                    RoundedCornerShape(8.dp)
+                    if (selected) CreatorPink else Color.White.copy(alpha = 0.08f),
+                    RoundedCornerShape(16.dp)
+                )
+                .then(
+                    if (selected) Modifier.shadow(
+                        8.dp,
+                        RoundedCornerShape(16.dp),
+                        ambientColor = CreatorPink.copy(alpha = 0.45f)
+                    ) else Modifier
                 )
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -1797,8 +1927,9 @@ private fun LayoutThumbnail(
         }
         Text(
             kind.labelLt,
-            color = if (selected) MaterialTheme.colorScheme.primary else Color.LightGray,
-            fontSize = 10.sp,
+            color = if (selected) Color.White else CreatorSubtle,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1
         )
     }
