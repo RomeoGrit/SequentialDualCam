@@ -39,14 +39,13 @@ object MusicLibrary {
         randomize: Boolean = false,
         pixabayKey: String? = null
     ): List<MusicTrack> = withContext(Dispatchers.IO) {
-        // Pixabay music via its search bootstrap endpoint (no API key
-        // needed; the official API does not expose playable audio URLs).
+        // FreeToUse official API (no key needed, direct MP3 files).
         // Falls back to Archive.org on any failure.
         try {
-            val pixabayTracks = searchPixabayBootstrap(query, perPage)
-            if (pixabayTracks.isNotEmpty()) return@withContext pixabayTracks
+            val freeTracks = searchFreeToUse(query, perPage, randomize)
+            if (freeTracks.isNotEmpty()) return@withContext freeTracks
         } catch (e: Exception) {
-            android.util.Log.w("MusicLibrary", "Pixabay bootstrap failed, falling back", e)
+            android.util.Log.w("MusicLibrary", "FreeToUse search failed, falling back", e)
         }
         val key = query.lowercase().trim()
         if (!randomize) {
@@ -83,133 +82,69 @@ object MusicLibrary {
         throw lastError ?: IllegalStateException("Archive.org search returned no tracks")
     }
 
-    private suspend fun searchPixabayBootstrap(
+    private suspend fun searchFreeToUse(
         query: String,
-        perPage: Int
+        perPage: Int,
+        randomize: Boolean
     ): List<MusicTrack> = withContext(Dispatchers.IO) {
-        val slug = URLEncoder.encode(query.trim().ifBlank { "instrumental" }, "UTF-8")
-            .replace("+", "%20")
-        val url = URL("https://pixabay.com/music/search/$slug/")
+        val safeQuery = query.trim().ifBlank { "instrumental" }
+        val encoded = URLEncoder.encode(safeQuery, "UTF-8")
+        val order = if (randomize) "random" else "release_date"
+        val url = URL(
+            "https://api.freetouse.com/v3/music/tracks/search" +
+                "?query=$encoded&limit=20&order=$order"
+        )
         val conn = url.openConnection() as HttpURLConnection
         conn.requestMethod = "GET"
         conn.setRequestProperty("Accept", "application/json")
-        conn.setRequestProperty("X-Fetch-Bootstrap", "1")
-        conn.setRequestProperty("Referer", "https://pixabay.com/music/")
-        conn.setRequestProperty(
-            "User-Agent",
-            "Mozilla/5.0 (Linux; Android 14; SM-A546B) AppleWebKit/537.36 " +
-                "(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
-        )
+        conn.setRequestProperty("User-Agent", "SequentialDualCam/1.0")
         conn.connectTimeout = 20000
         conn.readTimeout = 20000
         if (conn.responseCode != 200) {
-            throw IllegalStateException("Pixabay bootstrap error: HTTP ${conn.responseCode}")
+            throw IllegalStateException("FreeToUse API error: HTTP ${conn.responseCode}")
         }
-        val body = conn.inputStream.bufferedReader().readText()
-        val tracks = mutableListOf<MusicTrack>()
-        val seenUrls = mutableSetOf<String>()
+        val json = JSONObject(conn.inputStream.bufferedReader().readText())
+        val data = json.optJSONArray("data") ?: return@withContext emptyList()
 
-        fun absolute(urlValue: String): String {
-            return when {
-                urlValue.startsWith("//") -> "https:$urlValue"
-                urlValue.startsWith("/") -> "https://pixabay.com$urlValue"
-                else -> urlValue
-            }
-        }
-
-        fun looksLikeAudioUrl(value: String): Boolean {
-            val lower = value.lowercase()
-            return (lower.contains(".mp3") || lower.contains("cdn.pixabay.com/audio")) &&
-                (lower.startsWith("http") || lower.startsWith("//") || lower.startsWith("/"))
-        }
-
-        fun collect(node: Any?) {
-            when (node) {
-                is JSONObject -> {
-                    var audioUrl: String? = null
-                    var title = ""
-                    var artist = ""
-                    var duration = 0
-                    val keys = node.keys()
-                    while (keys.hasNext()) {
-                        val k = keys.next()
-                        val v = node.opt(k)
-                        if (v is String) {
-                            val lk = k.lowercase()
-                            if ((lk.contains("audio") || lk == "url" || lk == "mp3" || lk.contains("preview")) &&
-                                looksLikeAudioUrl(v)
-                            ) {
-                                audioUrl = absolute(v)
-                            }
-                            when (lk) {
-                                "title", "name" -> if (title.isBlank()) title = v
-                                "author", "user", "artist", "username" ->
-                                    if (artist.isBlank()) artist = v
-                            }
-                        } else if (v is Number) {
-                            val lk = k.lowercase()
-                            if (lk.contains("duration") || lk == "length") {
-                                val raw = v.toLong()
-                                duration = if (raw > 10000) (raw / 1000).toInt() else raw.toInt()
-                            }
-                        }
-                    }
-                    val url = audioUrl
-                    if (url != null && seenUrls.add(url)) {
-                        tracks.add(
-                            MusicTrack(
-                                id = url.hashCode().toLong(),
-                                title = title.ifBlank { "Be pavadinimo" },
-                                artist = artist.ifBlank { "Nežinomas atlikėjas" },
-                                duration = duration,
-                                audioUrl = url,
-                                thumbnailUrl = "",
-                                tags = "instrumental",
-                                license = "Pixabay",
-                                source = "Pixabay"
-                            )
-                        )
-                    }
-                    val childKeys = node.keys()
-                    while (childKeys.hasNext()) {
-                        collect(node.opt(childKeys.next()))
-                    }
-                }
-                is org.json.JSONArray -> {
-                    for (i in 0 until node.length()) collect(node.opt(i))
+        val parsed = mutableListOf<Pair<MusicTrack, Boolean>>()
+        for (i in 0 until data.length()) {
+            val hit = data.getJSONObject(i)
+            if (hit.optBoolean("is_premium", false)) continue
+            val audioUrl = hit.optJSONObject("files")?.optString("mp3", "") ?: ""
+            if (audioUrl.isBlank()) continue
+            var artist = ""
+            hit.optJSONArray("artists")?.let { artists ->
+                if (artists.length() > 0) {
+                    val first = artists.optJSONArray(0)
+                    artist = first?.optJSONObject(1)?.optString("name", "") ?: ""
                 }
             }
-        }
-
-        val trimmed = body.trim()
-        if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-            try {
-                collect(JSONObject(trimmed))
-            } catch (e: Exception) {
-                // Fall through to regex extraction below.
-            }
-        }
-        if (tracks.isEmpty()) {
-            val regex = Regex("""(?:"|')(//cdn\.pixabay\.com/audio/[^"'\s]+?\.mp3|https://cdn\.pixabay\.com/audio/[^"'\s]+?\.mp3)""")
-            for (match in regex.findAll(body)) {
-                val url = absolute(match.groupValues[1])
-                if (seenUrls.add(url)) {
-                    tracks.add(
-                        MusicTrack(
-                            id = url.hashCode().toLong(),
-                            title = "Be pavadinimo",
-                            artist = "Nežinomas atlikėjas",
-                            duration = 0,
-                            audioUrl = url,
-                            thumbnailUrl = "",
-                            tags = "instrumental",
-                            license = "Pixabay"
-                        )
-                    )
+            val tagNames = mutableListOf<String>()
+            hit.optJSONArray("tags")?.let { tags ->
+                for (j in 0 until tags.length()) {
+                    tags.optJSONArray(j)?.optString(1)?.let { tagNames.add(it) }
                 }
             }
+            val genre = hit.optString("genre", "")
+            if (genre.isNotBlank()) tagNames.add(0, genre)
+            val instrumental = hit.isNull("lyrics") || hit.optString("lyrics", "").isBlank()
+            parsed.add(
+                MusicTrack(
+                    id = hit.optString("id", "").hashCode().toLong(),
+                    title = hit.optString("title", "Be pavadinimo").ifBlank { "Be pavadinimo" },
+                    artist = artist.ifBlank { "Nežinomas atlikėjas" },
+                    duration = hit.optDouble("duration", 0.0).toInt(),
+                    audioUrl = audioUrl,
+                    thumbnailUrl = hit.optJSONObject("thumbnails")?.optString("sm", "") ?: "",
+                    tags = tagNames.distinct().take(4).joinToString(", "),
+                    license = "FreeToUse",
+                    source = "FreeToUse"
+                ) to instrumental
+            )
         }
-        tracks.take(perPage)
+        val instrumentalOnly = parsed.filter { it.second }.map { it.first }
+        (if (instrumentalOnly.isNotEmpty()) instrumentalOnly else parsed.map { it.first })
+            .take(perPage)
     }
 
     private suspend fun fetchPage(

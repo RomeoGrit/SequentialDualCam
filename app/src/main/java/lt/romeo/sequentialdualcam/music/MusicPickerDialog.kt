@@ -139,7 +139,7 @@ fun MusicPickerDialog(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
                 )
                 Text(
-                    "Instrumentinė muzika iš Pixabay ir Archive.org bibliotekų",
+                    "Instrumentinė muzika iš FreeToUse ir Archive.org bibliotekų",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
@@ -333,7 +333,7 @@ private fun MusicTrackItem(
                     append(track.artist)
                     if (track.source.isNotBlank()) append(" • ${track.source}")
                     if (track.duration > 0) append(" • ${formatDuration(track.duration)}")
-                    if (track.license.isNotBlank() && track.license != "Pixabay") {
+                    if (track.license.isNotBlank() && track.license != track.source) {
                         append(" • ${track.license}")
                     }
                 }
