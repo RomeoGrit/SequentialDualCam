@@ -412,6 +412,16 @@ class ClipMerger(
                 track.samples.size / channels
             }
 
+        // Music may have a different channel count than the mix; it is
+        // adapted below (mono duplicated, stereo downmixed) instead of
+        // being skipped.
+        fun framesOfMusic(track: PcmTrack?): Int =
+            if (track == null || !track.available || track.channels <= 0) {
+                0
+            } else {
+                track.samples.size / track.channels
+            }
+
         fun offsetOf(track: PcmTrack?): Int =
             if (track == null || !track.available) {
                 0
@@ -496,7 +506,7 @@ class ClipMerger(
                 val g1 = gains[minOf(wi + 1, gains.lastIndex)]
                 return g0 + (g1 - g0) * frac
             }
-            val srcFrames = framesOf(music)
+            val srcFrames = framesOfMusic(music)
             if (srcFrames > 0) {
                 val offsetSrcFrames =
                     (musicStartOffsetMs.toDouble() * music.sampleRate / 1000.0)
@@ -509,8 +519,19 @@ class ClipMerger(
                     for (channel in 0 until channels) {
                         val srcChannel =
                             if (music.channels == 1) 0 else minOf(channel, music.channels - 1)
-                        val s0 = music.samples[i0 * music.channels + srcChannel] / 32768f
-                        val s1 = music.samples[i1 * music.channels + srcChannel] / 32768f
+                        // Stereo music into a mono mix: average L+R.
+                        val s0 = if (channels == 1 && music.channels > 1) {
+                            (music.samples[i0 * music.channels] +
+                                music.samples[i0 * music.channels + 1]) / 65536f
+                        } else {
+                            music.samples[i0 * music.channels + srcChannel] / 32768f
+                        }
+                        val s1 = if (channels == 1 && music.channels > 1) {
+                            (music.samples[i1 * music.channels] +
+                                music.samples[i1 * music.channels + 1]) / 65536f
+                        } else {
+                            music.samples[i1 * music.channels + srcChannel] / 32768f
+                        }
                         val s = s0 + (s1 - s0) * frac
                         val idx = frame * channels + channel
                         val value = mixed[idx] / 32768f + s * musicGain * duckGainAt(frame)

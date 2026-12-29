@@ -473,6 +473,25 @@ private fun SequentialDualCamApp() {
     fun recordingsDir(): File =
         File(context.cacheDir, "recordings").apply { mkdirs() }
 
+    // Ankstesnio proceso įrašai visada našlaičiai (būsena nepersistuoja) —
+    // išvalome juos paleidžiant, kad cache neaugtų neribotai.
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                recordingsDir().listFiles()?.forEach { file ->
+                    val name = file.name
+                    if (name.startsWith("first_") ||
+                        name.startsWith("second_") ||
+                        name.startsWith("sequentialdualcam_") ||
+                        name.startsWith("gallery_first_")
+                    ) {
+                        file.delete()
+                    }
+                }
+            }
+        }
+    }
+
     // Atidaro video iš galerijos ir naudoja jį kaip pirmą įrašą (pagal
     // Scena/Veidas jungiklį) — toliau tas pats antras įrašas ir sujungimas.
     val galleryLauncher = rememberLauncherForActivityResult(
@@ -492,12 +511,14 @@ private fun SequentialDualCamApp() {
                     }
                     val durationMs = runCatching {
                         val retriever = MediaMetadataRetriever()
-                        retriever.setDataSource(file.absolutePath)
-                        val value = retriever.extractMetadata(
-                            MediaMetadataRetriever.METADATA_KEY_DURATION
-                        )?.toLongOrNull() ?: 0L
-                        retriever.release()
-                        value
+                        try {
+                            retriever.setDataSource(file.absolutePath)
+                            retriever.extractMetadata(
+                                MediaMetadataRetriever.METADATA_KEY_DURATION
+                            )?.toLongOrNull() ?: 0L
+                        } finally {
+                            runCatching { retriever.release() }
+                        }
                     }.getOrDefault(0L)
                     withContext(Dispatchers.Main) {
                         errorMessage = null
@@ -1565,7 +1586,12 @@ private fun SequentialDualCamApp() {
                                         onClick = {
                                             val file = resultFile
                                             if (file != null) {
-                                                savedToGallery = saveToGallery(context, file)
+                                                scope.launch {
+                                                    savedToGallery =
+                                                        withContext(Dispatchers.IO) {
+                                                            saveToGallery(context, file)
+                                                        }
+                                                }
                                             }
                                         }
                                     )
@@ -2031,14 +2057,14 @@ private fun LayoutThumbnail(
 }
 
 private fun extractFirstFrame(file: File): android.graphics.Bitmap? {
+    val retriever = MediaMetadataRetriever()
     return try {
-        val retriever = MediaMetadataRetriever()
         retriever.setDataSource(file.absolutePath)
-        val frame = retriever.getFrameAtTime(0)
-        retriever.release()
-        frame
+        retriever.getFrameAtTime(0)
     } catch (e: Exception) {
         null
+    } finally {
+        runCatching { retriever.release() }
     }
 }
 
@@ -2061,16 +2087,26 @@ private fun saveToGallery(context: Context, file: File): Boolean {
         )
         put(MediaStore.Video.Media.IS_PENDING, 1)
     }
-    val uri: Uri = context.contentResolver.insert(
-        MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values
-    ) ?: return false
-    context.contentResolver.openOutputStream(uri)?.use { out ->
-        file.inputStream().use { input -> input.copyTo(out) }
-    } ?: return false
-    values.clear()
-    values.put(MediaStore.Video.Media.IS_PENDING, 0)
-    context.contentResolver.update(uri, values, null, null)
-    return true
+    var uri: Uri? = null
+    return try {
+        uri = context.contentResolver.insert(
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values
+        ) ?: return false
+        val copied = context.contentResolver.openOutputStream(uri)?.use { out ->
+            file.inputStream().use { input -> input.copyTo(out) }
+        }
+        if (copied == null) {
+            context.contentResolver.delete(uri, null, null)
+            return false
+        }
+        values.clear()
+        values.put(MediaStore.Video.Media.IS_PENDING, 0)
+        context.contentResolver.update(uri, values, null, null)
+        true
+    } catch (e: Exception) {
+        uri?.let { runCatching { context.contentResolver.delete(it, null, null) } }
+        false
+    }
 }
 
 private fun shareVideo(context: Context, file: File) {

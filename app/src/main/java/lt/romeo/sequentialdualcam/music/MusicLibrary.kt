@@ -100,6 +100,7 @@ object MusicLibrary {
         conn.setRequestProperty("User-Agent", "SequentialDualCam/1.0")
         conn.connectTimeout = 20000
         conn.readTimeout = 20000
+        try {
         if (conn.responseCode != 200) {
             throw IllegalStateException("FreeToUse API error: HTTP ${conn.responseCode}")
         }
@@ -145,6 +146,9 @@ object MusicLibrary {
         val instrumentalOnly = parsed.filter { it.second }.map { it.first }
         (if (instrumentalOnly.isNotEmpty()) instrumentalOnly else parsed.map { it.first })
             .take(perPage)
+        } finally {
+            conn.disconnect()
+        }
     }
 
     private suspend fun fetchPage(
@@ -167,7 +171,7 @@ object MusicLibrary {
         conn.setRequestProperty("User-Agent", "SequentialDualCam/1.0")
         conn.connectTimeout = 20000
         conn.readTimeout = 20000
-
+        try {
         if (conn.responseCode != 200) {
             throw IllegalStateException("Archive.org search error: HTTP ${conn.responseCode}")
         }
@@ -186,25 +190,31 @@ object MusicLibrary {
                 }
             }.awaitAll()
         }.filterNotNull().take(perPage)
+        } finally {
+            conn.disconnect()
+        }
     }
 
     private fun fetchResultCount(safeQuery: String): Int {
+        var conn: HttpURLConnection? = null
         return try {
             val encoded = URLEncoder.encode(
                 "mediatype:audio AND (title:($safeQuery) OR description:($safeQuery)) AND collection:opensource_audio",
                 "UTF-8"
             )
             val url = URL("$SEARCH_URL?q=$encoded&rows=1&output=json")
-            val conn = url.openConnection() as HttpURLConnection
-            conn.setRequestProperty("Accept", "application/json")
-            conn.setRequestProperty("User-Agent", "SequentialDualCam/1.0")
-            conn.connectTimeout = 15000
-            conn.readTimeout = 15000
-            if (conn.responseCode != 200) return 0
-            val response = JSONObject(conn.inputStream.bufferedReader().readText())
+            conn = url.openConnection() as HttpURLConnection
+            conn!!.setRequestProperty("Accept", "application/json")
+            conn!!.setRequestProperty("User-Agent", "SequentialDualCam/1.0")
+            conn!!.connectTimeout = 15000
+            conn!!.readTimeout = 15000
+            if (conn!!.responseCode != 200) return 0
+            val response = JSONObject(conn!!.inputStream.bufferedReader().readText())
             response.optJSONObject("response")?.optInt("numFound", 0) ?: 0
         } catch (e: Exception) {
             0
+        } finally {
+            conn?.disconnect()
         }
     }
 
@@ -215,6 +225,7 @@ object MusicLibrary {
         conn.setRequestProperty("User-Agent", "SequentialDualCam/1.0")
         conn.connectTimeout = 15000
         conn.readTimeout = 20000
+        try {
         if (conn.responseCode != 200) return null
 
         val json = JSONObject(conn.inputStream.bufferedReader().readText())
@@ -258,30 +269,47 @@ object MusicLibrary {
             license = license,
             source = "Archive.org"
         )
+        } finally {
+            conn.disconnect()
+        }
     }
 
     suspend fun downloadTrack(context: Context, track: MusicTrack): File? = withContext(Dispatchers.IO) {
+        if (track.audioUrl.isBlank()) return@withContext null
+
+        val file = File(context.cacheDir, "music_${track.id}.mp3")
+        if (file.exists() && file.length() > 0L) return@withContext file
+
+        val partFile = File(context.cacheDir, "music_${track.id}.mp3.part")
+        var conn: HttpURLConnection? = null
         try {
-            if (track.audioUrl.isBlank()) return@withContext null
-
-            val file = File(context.cacheDir, "music_${track.id}.mp3")
-            if (file.exists() && file.length() > 0L) return@withContext file
-
+            partFile.delete()
             val url = URL(track.audioUrl)
-            val conn = url.openConnection() as HttpURLConnection
-            conn.connectTimeout = 15000
-            conn.readTimeout = 60000
+            conn = url.openConnection() as HttpURLConnection
+            conn!!.connectTimeout = 15000
+            conn!!.readTimeout = 60000
 
-            if (conn.responseCode == 200) {
-                file.outputStream().use { output ->
-                    conn.inputStream.copyTo(output)
-                }
-                file
-            } else {
-                null
+            if (conn!!.responseCode != 200) {
+                partFile.delete()
+                return@withContext null
             }
+            partFile.outputStream().use { output ->
+                conn!!.inputStream.copyTo(output)
+            }
+            if (partFile.length() == 0L) {
+                partFile.delete()
+                return@withContext null
+            }
+            if (!partFile.renameTo(file)) {
+                partFile.copyTo(file, overwrite = true)
+                partFile.delete()
+            }
+            file
         } catch (e: Exception) {
+            partFile.delete()
             null
+        } finally {
+            conn?.disconnect()
         }
     }
 }
