@@ -30,9 +30,7 @@ import androidx.compose.ui.window.DialogProperties
 @Composable
 fun MusicPickerDialog(
     onDismiss: () -> Unit,
-    onSelect: (MusicTrack?, Long) -> Unit,
-    pixabayKey: String = "",
-    onSavePixabayKey: (String) -> Unit = {}
+    onSelect: (MusicTrack?, Long) -> Unit
 ) {
     val context = LocalContext.current
     var tracks by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
@@ -41,8 +39,6 @@ fun MusicPickerDialog(
     var searchInput by remember { mutableStateOf("") }
     var submittedQuery by remember { mutableStateOf("instrumental") }
     var retryTick by remember { mutableIntStateOf(0) }
-    var showKeyDialog by remember { mutableStateOf(false) }
-    var keyInput by remember { mutableStateOf(pixabayKey) }
     var previewPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
     var previewTrackId by remember { mutableStateOf<Long?>(null) }
     var offsetTrack by remember { mutableStateOf<MusicTrack?>(null) }
@@ -55,11 +51,11 @@ fun MusicPickerDialog(
         previewTrackId = null
     }
 
-    LaunchedEffect(submittedQuery, retryTick, pixabayKey) {
+    LaunchedEffect(submittedQuery, retryTick) {
         isLoading = true
         loadError = null
         try {
-            tracks = MusicLibrary.searchTracks(submittedQuery, randomize = true, pixabayKey = pixabayKey)
+            tracks = MusicLibrary.searchTracks(submittedQuery, randomize = true)
         } catch (e: Exception) {
             android.util.Log.e("MusicLibrary", "search failed", e)
             tracks = emptyList()
@@ -135,25 +131,15 @@ fun MusicPickerDialog(
                     shape = RoundedCornerShape(12.dp)
                 )
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        if (pixabayKey.isNotBlank()) "Šaltinis: Pixabay" else "Šaltinis: Archive.org",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = {
-                        keyInput = pixabayKey
-                        showKeyDialog = true
-                    }) {
-                        Text("Pixabay raktas")
-                    }
-                }
                 Text(
-                    "Instrumentinė muzika iš Archive.org bibliotekos",
+                    tracks.firstOrNull()?.source?.takeIf { it.isNotBlank() }?.let { "Šaltinis: $it" }
+                        ?: "Šaltinis: Pixabay + Archive.org",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+                )
+                Text(
+                    "Instrumentinė muzika iš Pixabay ir Archive.org bibliotekų",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
@@ -301,48 +287,6 @@ fun MusicPickerDialog(
         }
     }
 
-    if (showKeyDialog) {
-        AlertDialog(
-            onDismissRequest = { showKeyDialog = false },
-            title = { Text("Pixabay API raktas") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Nemokamas raktas: prisijunkite pixabay.com su Google paskyra, " +
-                            "atsidarykite pixabay.com/api/docs ir nukopijuokite savo raktą. " +
-                            "Raktas saugomas tik šiame įrenginyje.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = keyInput,
-                        onValueChange = { keyInput = it },
-                        label = { Text("API raktas") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    onSavePixabayKey(keyInput.trim())
-                    showKeyDialog = false
-                }) { Text("Išsaugoti") }
-            },
-            dismissButton = {
-                Row {
-                    if (pixabayKey.isNotBlank()) {
-                        TextButton(onClick = {
-                            onSavePixabayKey("")
-                            keyInput = ""
-                            showKeyDialog = false
-                        }) { Text("Išvalyti") }
-                    }
-                    TextButton(onClick = { showKeyDialog = false }) { Text("Atšaukti") }
-                }
-            }
-        )
-    }
 }
 
 @Composable
@@ -387,8 +331,11 @@ private fun MusicTrackItem(
                 )
                 val details = buildString {
                     append(track.artist)
+                    if (track.source.isNotBlank()) append(" • ${track.source}")
                     if (track.duration > 0) append(" • ${formatDuration(track.duration)}")
-                    if (track.license.isNotBlank()) append(" • ${track.license}")
+                    if (track.license.isNotBlank() && track.license != "Pixabay") {
+                        append(" • ${track.license}")
+                    }
                 }
                 Text(
                     details,

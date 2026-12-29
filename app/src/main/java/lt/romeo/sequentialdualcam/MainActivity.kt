@@ -286,12 +286,7 @@ private fun SequentialDualCamApp() {
     var selectedMusicOffsetMs by remember { mutableLongStateOf(0L) }
     var showMusicPicker by remember { mutableStateOf(false) }
     var showAudioSettings by remember { mutableStateOf(false) }
-    val musicPrefs = remember(context) {
-        context.getSharedPreferences("music_prefs", android.content.Context.MODE_PRIVATE)
-    }
-    var pixabayApiKey by remember {
-        mutableStateOf(musicPrefs.getString("pixabay_api_key", "") ?: "")
-    }
+
 
     var playerPlaying by remember { mutableStateOf(false) }
     var playerEnded by remember { mutableStateOf(false) }
@@ -1277,6 +1272,7 @@ private fun SequentialDualCamApp() {
                                         Spacer(Modifier.height(3.dp))
                                         Text(
                                             if (savedToGallery) "Išsaugota" else "Į galeriją",
+                                            modifier = Modifier.offset(y = (-1).dp),
                                             fontSize = 10.sp,
                                             lineHeight = 12.sp,
                                             maxLines = 1
@@ -1394,15 +1390,7 @@ private fun SequentialDualCamApp() {
     if (showMusicPicker) {
         lt.romeo.sequentialdualcam.music.MusicPickerDialog(
             onDismiss = { showMusicPicker = false },
-            pixabayKey = pixabayApiKey,
-            onSavePixabayKey = { key ->
-                pixabayApiKey = key
-                if (key.isBlank()) {
-                    musicPrefs.edit().remove("pixabay_api_key").apply()
-                } else {
-                    musicPrefs.edit().putString("pixabay_api_key", key).apply()
-                }
-            },
+
             onSelect = { track, offsetMs ->
                 selectedMusic = track
                 selectedMusicOffsetMs = offsetMs
@@ -1535,7 +1523,7 @@ private fun CategoryGlyph(category: TemplateCategory, tint: Color) {
             }
             TemplateCategory.RECT -> {
                 // Portrait rounded rectangle (slightly widened glyph).
-                val rw = w * 0.72f
+                val rw = w * 0.69f
                 val rh = h * 0.84f
                 drawRoundRect(
                     color = tint,

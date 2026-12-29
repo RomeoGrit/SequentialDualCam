@@ -20,7 +20,8 @@ data class MusicTrack(
     val audioUrl: String,
     val thumbnailUrl: String,
     val tags: String,
-    val license: String = ""
+    val license: String = "",
+    val source: String = ""
 )
 
 object MusicLibrary {
@@ -38,15 +39,14 @@ object MusicLibrary {
         randomize: Boolean = false,
         pixabayKey: String? = null
     ): List<MusicTrack> = withContext(Dispatchers.IO) {
-        // Optional Pixabay source (user's own free API key, stored only
-        // on this device). Falls back to Archive.org on any failure.
-        if (!pixabayKey.isNullOrBlank()) {
-            try {
-                val pixabayTracks = searchPixabay(pixabayKey.trim(), query, perPage, randomize)
-                if (pixabayTracks.isNotEmpty()) return@withContext pixabayTracks
-            } catch (e: Exception) {
-                android.util.Log.w("MusicLibrary", "Pixabay search failed, falling back", e)
-            }
+        // Pixabay music via its search bootstrap endpoint (no API key
+        // needed; the official API does not expose playable audio URLs).
+        // Falls back to Archive.org on any failure.
+        try {
+            val pixabayTracks = searchPixabayBootstrap(query, perPage)
+            if (pixabayTracks.isNotEmpty()) return@withContext pixabayTracks
+        } catch (e: Exception) {
+            android.util.Log.w("MusicLibrary", "Pixabay bootstrap failed, falling back", e)
         }
         val key = query.lowercase().trim()
         if (!randomize) {
@@ -83,83 +83,133 @@ object MusicLibrary {
         throw lastError ?: IllegalStateException("Archive.org search returned no tracks")
     }
 
-    private suspend fun searchPixabay(
-        key: String,
+    private suspend fun searchPixabayBootstrap(
         query: String,
-        perPage: Int,
-        randomize: Boolean
+        perPage: Int
     ): List<MusicTrack> = withContext(Dispatchers.IO) {
-        val safeQuery = query.trim().ifBlank { "instrumental" }
-        val pageSize = 20
-        var page = 1
-        if (randomize) {
-            val total = fetchPixabayCount(key, safeQuery)
-            val totalPages = if (total > 0) (total + pageSize - 1) / pageSize else 1
-            if (totalPages > 1) {
-                page = kotlin.random.Random.nextInt(totalPages) + 1
-            }
-        }
-        val encoded = URLEncoder.encode(safeQuery, "UTF-8")
-        val url = URL(
-            "https://pixabay.com/api/?key=${URLEncoder.encode(key, "UTF-8")}" +
-                "&q=$encoded&media_type=music&per_page=$pageSize&page=$page"
-        )
+        val slug = URLEncoder.encode(query.trim().ifBlank { "instrumental" }, "UTF-8")
+            .replace("+", "%20")
+        val url = URL("https://pixabay.com/music/search/$slug/")
         val conn = url.openConnection() as HttpURLConnection
         conn.requestMethod = "GET"
         conn.setRequestProperty("Accept", "application/json")
-        conn.setRequestProperty("User-Agent", "SequentialDualCam/1.0")
+        conn.setRequestProperty("X-Fetch-Bootstrap", "1")
+        conn.setRequestProperty("Referer", "https://pixabay.com/music/")
+        conn.setRequestProperty(
+            "User-Agent",
+            "Mozilla/5.0 (Linux; Android 14; SM-A546B) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+        )
         conn.connectTimeout = 20000
         conn.readTimeout = 20000
         if (conn.responseCode != 200) {
-            throw IllegalStateException("Pixabay API error: HTTP ${conn.responseCode}")
+            throw IllegalStateException("Pixabay bootstrap error: HTTP ${conn.responseCode}")
         }
-        val json = JSONObject(conn.inputStream.bufferedReader().readText())
-        val hits = json.optJSONArray("hits") ?: return@withContext emptyList()
+        val body = conn.inputStream.bufferedReader().readText()
         val tracks = mutableListOf<MusicTrack>()
-        for (i in 0 until hits.length()) {
-            val hit = hits.getJSONObject(i)
-            val audioUrl = hit.optString("audio", "").ifBlank {
-                hit.optString("preview", hit.optString("previewURL", ""))
+        val seenUrls = mutableSetOf<String>()
+
+        fun absolute(urlValue: String): String {
+            return when {
+                urlValue.startsWith("//") -> "https:$urlValue"
+                urlValue.startsWith("/") -> "https://pixabay.com$urlValue"
+                else -> urlValue
             }
-            if (audioUrl.isBlank()) continue
-            val tagsText = hit.optString("tags", "")
-            val title = hit.optString("title", "").ifBlank {
-                tagsText.split(",").firstOrNull()?.trim().orEmpty()
-            }.ifBlank { "Be pavadinimo" }
-            tracks.add(
-                MusicTrack(
-                    id = hit.optLong("id", 0L),
-                    title = title,
-                    artist = hit.optString("user", "Nežinomas atlikėjas")
-                        .ifBlank { "Nežinomas atlikėjas" },
-                    duration = hit.optInt("duration", 0),
-                    audioUrl = audioUrl,
-                    thumbnailUrl = hit.optString("previewURL", hit.optString("thumbnail", "")),
-                    tags = tagsText,
-                    license = "Pixabay"
-                )
-            )
+        }
+
+        fun looksLikeAudioUrl(value: String): Boolean {
+            val lower = value.lowercase()
+            return (lower.contains(".mp3") || lower.contains("cdn.pixabay.com/audio")) &&
+                (lower.startsWith("http") || lower.startsWith("//") || lower.startsWith("/"))
+        }
+
+        fun collect(node: Any?) {
+            when (node) {
+                is JSONObject -> {
+                    var audioUrl: String? = null
+                    var title = ""
+                    var artist = ""
+                    var duration = 0
+                    val keys = node.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val v = node.opt(k)
+                        if (v is String) {
+                            val lk = k.lowercase()
+                            if ((lk.contains("audio") || lk == "url" || lk == "mp3" || lk.contains("preview")) &&
+                                looksLikeAudioUrl(v)
+                            ) {
+                                audioUrl = absolute(v)
+                            }
+                            when (lk) {
+                                "title", "name" -> if (title.isBlank()) title = v
+                                "author", "user", "artist", "username" ->
+                                    if (artist.isBlank()) artist = v
+                            }
+                        } else if (v is Number) {
+                            val lk = k.lowercase()
+                            if (lk.contains("duration") || lk == "length") {
+                                val raw = v.toLong()
+                                duration = if (raw > 10000) (raw / 1000).toInt() else raw.toInt()
+                            }
+                        }
+                    }
+                    val url = audioUrl
+                    if (url != null && seenUrls.add(url)) {
+                        tracks.add(
+                            MusicTrack(
+                                id = url.hashCode().toLong(),
+                                title = title.ifBlank { "Be pavadinimo" },
+                                artist = artist.ifBlank { "Nežinomas atlikėjas" },
+                                duration = duration,
+                                audioUrl = url,
+                                thumbnailUrl = "",
+                                tags = "instrumental",
+                                license = "Pixabay",
+                                source = "Pixabay"
+                            )
+                        )
+                    }
+                    val childKeys = node.keys()
+                    while (childKeys.hasNext()) {
+                        collect(node.opt(childKeys.next()))
+                    }
+                }
+                is org.json.JSONArray -> {
+                    for (i in 0 until node.length()) collect(node.opt(i))
+                }
+            }
+        }
+
+        val trimmed = body.trim()
+        if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+            try {
+                collect(JSONObject(trimmed))
+            } catch (e: Exception) {
+                // Fall through to regex extraction below.
+            }
+        }
+        if (tracks.isEmpty()) {
+            val regex = Regex("""(?:"|')(//cdn\.pixabay\.com/audio/[^"'\s]+?\.mp3|https://cdn\.pixabay\.com/audio/[^"'\s]+?\.mp3)""")
+            for (match in regex.findAll(body)) {
+                val url = absolute(match.groupValues[1])
+                if (seenUrls.add(url)) {
+                    tracks.add(
+                        MusicTrack(
+                            id = url.hashCode().toLong(),
+                            title = "Be pavadinimo",
+                            artist = "Nežinomas atlikėjas",
+                            duration = 0,
+                            audioUrl = url,
+                            thumbnailUrl = "",
+                            tags = "instrumental",
+                            license = "Pixabay"
+                        )
+                    )
+                }
+            }
         }
         tracks.take(perPage)
-    }
-
-    private fun fetchPixabayCount(key: String, safeQuery: String): Int {
-        return try {
-            val encoded = URLEncoder.encode(safeQuery, "UTF-8")
-            val url = URL(
-                "https://pixabay.com/api/?key=${URLEncoder.encode(key, "UTF-8")}" +
-                    "&q=$encoded&media_type=music&per_page=1"
-            )
-            val conn = url.openConnection() as HttpURLConnection
-            conn.setRequestProperty("Accept", "application/json")
-            conn.setRequestProperty("User-Agent", "SequentialDualCam/1.0")
-            conn.connectTimeout = 15000
-            conn.readTimeout = 15000
-            if (conn.responseCode != 200) return 0
-            JSONObject(conn.inputStream.bufferedReader().readText()).optInt("totalHits", 0)
-        } catch (e: Exception) {
-            0
-        }
     }
 
     private suspend fun fetchPage(
@@ -270,7 +320,8 @@ object MusicLibrary {
             audioUrl = DOWNLOAD_URL + URLEncoder.encode(identifier, "UTF-8") + "/" + encodedName,
             thumbnailUrl = "",
             tags = "instrumental",
-            license = license
+            license = license,
+            source = "Archive.org"
         )
     }
 
