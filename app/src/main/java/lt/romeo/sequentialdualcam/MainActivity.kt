@@ -711,6 +711,19 @@ private fun SequentialDualCamApp() {
         errorMessage = null
         firstDurationMs = 0
         elapsedMs = 0
+        // „Iš naujo" anuliuoja viską į pradinę būseną.
+        selectedMusic = null
+        selectedMusicOffsetMs = 0L
+        musicLevel = MusicLevel.FULL
+        audioSource = AudioSource.FACE
+        layoutKind = LayoutKind.RECT_BR
+        templateCategory = TemplateCategory.RECT
+        primaryFront = false
+        appliedLayoutKind = null
+        appliedPrimaryFront = null
+        firstFront = false
+        editingMode = false
+        secondCountdown = 0
         phase = Phase.Idle
         scope.launch {
             runCatching { recorder.switchTo(lensFor(firstFront)) }
@@ -1506,7 +1519,7 @@ private fun SequentialDualCamApp() {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Box(
                                     modifier = Modifier
-                                        .weight(1f)
+                                        .weight(2f)
                                         .height(50.dp)
                                         .clip(RoundedCornerShape(14.dp))
                                         .background(creatorGradient())
