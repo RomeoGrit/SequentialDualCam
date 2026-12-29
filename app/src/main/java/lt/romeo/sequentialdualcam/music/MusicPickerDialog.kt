@@ -33,11 +33,14 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import lt.romeo.sequentialdualcam.MusicLevel
 
 @Composable
 fun MusicPickerDialog(
     onDismiss: () -> Unit,
-    onSelect: (MusicTrack?, Long) -> Unit
+    onSelect: (MusicTrack?, Long) -> Unit,
+    musicLevel: MusicLevel,
+    onMusicLevelChange: (MusicLevel) -> Unit
 ) {
     val context = LocalContext.current
     var tracks by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
@@ -238,6 +241,48 @@ fun MusicPickerDialog(
                                 inactiveTrackColor = Color.White.copy(alpha = 0.15f)
                             )
                         )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "Muzika",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.Black.copy(alpha = 0.35f))
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        MusicLevel.entries.forEach { level ->
+                            val selected = musicLevel == level
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .then(if (selected) Modifier.background(Color.White) else Modifier)
+                                    .clickable { onMusicLevelChange(level) }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    level.labelLt,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) Color.Black else Color(0xFF9CA0AE),
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
 

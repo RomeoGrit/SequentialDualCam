@@ -252,22 +252,14 @@ private fun CreatorSecondaryButton(
     }
 }
 
-private enum class MusicLevel(val labelLt: String, val gain: Float) {
-    FULL("Pilna", 0.35f),
-    SOFT("Subtili", 0.25f),
-    LOW("Pritildyta", 0.14f)
-}
-
 @Composable
 private fun AudioSourceRow(
     audioSource: AudioSource,
     hasSelectedMusic: Boolean,
     musicLevel: MusicLevel,
-    onSelectMusicLevel: (MusicLevel) -> Unit,
     onSelectSource: (AudioSource) -> Unit,
     onMusicClick: () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -331,53 +323,21 @@ private fun AudioSourceRow(
                     tint = if (hasSelectedMusic) Color.White else CreatorSubtle
                 )
                 if (hasSelectedMusic) {
-                    Spacer(Modifier.width(4.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(Color.White)
-                    )
-                }
-            }
-        }
-    }
-        if (hasSelectedMusic) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    "Muzika",
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color.Black.copy(alpha = 0.35f))
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    MusicLevel.entries.forEach { level ->
-                        val selected = musicLevel == level
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .then(if (selected) Modifier.background(Color.White) else Modifier)
-                                .clickable { onSelectMusicLevel(level) }
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                level.labelLt,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) Color.Black else CreatorSubtle,
-                                maxLines = 1
+                    Spacer(Modifier.width(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        listOf(4.dp, 7.dp, 10.dp).forEachIndexed { index, barHeight ->
+                            Box(
+                                modifier = Modifier
+                                    .width(3.dp)
+                                    .height(barHeight)
+                                    .clip(RoundedCornerShape(1.5.dp))
+                                    .background(
+                                        if (index < musicLevel.bars) Color.White
+                                        else Color.White.copy(alpha = 0.35f)
+                                    )
                             )
                         }
                     }
@@ -1448,42 +1408,44 @@ private fun SequentialDualCamApp() {
                             audioSource = audioSource,
                             hasSelectedMusic = selectedMusic != null,
                             musicLevel = musicLevel,
-                            onSelectMusicLevel = { musicLevel = it },
                             onSelectSource = { audioSource = it },
                             onMusicClick = { showMusicPicker = true }
                         )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(creatorGradient())
-                                .clickable { mergeNow() },
-                            contentAlignment = Alignment.Center
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    Icons.Filled.Merge,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    "Sujungti į vieną video",
-                                    color = Color.White,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
-                                )
+                            Box(
+                                modifier = Modifier
+                                    .weight(2f)
+                                    .height(50.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(creatorGradient())
+                                    .clickable { mergeNow() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Filled.Merge,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        "Sujungti",
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                }
                             }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             CreatorSecondaryButton(
                                 label = "Iš naujo",
                                 icon = Icons.Filled.Refresh,
                                 onClick = { resetAll() },
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.weight(1f)
                             )
                         }
                     }
@@ -1530,7 +1492,6 @@ private fun SequentialDualCamApp() {
                                 audioSource = audioSource,
                                 hasSelectedMusic = selectedMusic != null,
                                 musicLevel = musicLevel,
-                                onSelectMusicLevel = { musicLevel = it },
                                 onSelectSource = { audioSource = it },
                                 onMusicClick = { showMusicPicker = true }
                             )
@@ -1623,6 +1584,8 @@ private fun SequentialDualCamApp() {
     if (showMusicPicker) {
         lt.romeo.sequentialdualcam.music.MusicPickerDialog(
             onDismiss = { showMusicPicker = false },
+            musicLevel = musicLevel,
+            onMusicLevelChange = { musicLevel = it },
 
             onSelect = { track, offsetMs ->
                 selectedMusic = track
