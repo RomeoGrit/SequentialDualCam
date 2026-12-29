@@ -322,24 +322,32 @@ private fun AudioSourceRow(
                     modifier = Modifier.size(18.dp),
                     tint = if (hasSelectedMusic) Color.White else CreatorSubtle
                 )
-                if (hasSelectedMusic) {
-                    Spacer(Modifier.width(6.dp))
-                    Row(
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        listOf(4.dp, 7.dp, 10.dp).forEachIndexed { index, barHeight ->
-                            Box(
-                                modifier = Modifier
-                                    .width(3.dp)
-                                    .height(barHeight)
-                                    .clip(RoundedCornerShape(1.5.dp))
-                                    .background(
-                                        if (index < musicLevel.bars) Color.White
-                                        else Color.White.copy(alpha = 0.35f)
-                                    )
-                            )
-                        }
+                Spacer(Modifier.width(6.dp))
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    listOf(4.dp, 7.dp, 10.dp).forEachIndexed { index, barHeight ->
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(barHeight)
+                                .clip(RoundedCornerShape(1.5.dp))
+                                .then(
+                                    if (hasSelectedMusic) {
+                                        Modifier.background(
+                                            if (index < musicLevel.bars) Color.White
+                                            else Color.White.copy(alpha = 0.35f)
+                                        )
+                                    } else {
+                                        Modifier.border(
+                                            1.dp,
+                                            CreatorSubtle,
+                                            RoundedCornerShape(1.5.dp)
+                                        )
+                                    }
+                                )
+                        )
                     }
                 }
             }

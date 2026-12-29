@@ -270,7 +270,12 @@ fun MusicPickerDialog(
                                     .weight(1f)
                                     .clip(RoundedCornerShape(10.dp))
                                     .then(if (selected) Modifier.background(Color.White) else Modifier)
-                                    .clickable { onMusicLevelChange(level) }
+                                    .clickable {
+                                        onMusicLevelChange(level)
+                                        runCatching {
+                                            previewPlayer?.setVolume(level.previewGain, level.previewGain)
+                                        }
+                                    }
                                     .padding(vertical = 8.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -395,6 +400,7 @@ fun MusicPickerDialog(
                                                         }
                                                     }
                                                     if (offsetMs > 0) mp.seekTo(offsetMs.toInt())
+                                                    mp.setVolume(musicLevel.previewGain, musicLevel.previewGain)
                                                     mp.start()
                                                 }
                                                 setOnCompletionListener {
