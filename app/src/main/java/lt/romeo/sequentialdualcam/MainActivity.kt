@@ -59,6 +59,7 @@ import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Merge
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -188,6 +189,7 @@ private fun CreatorActionTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier
+            .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .then(if (enabled) Modifier.clickable { onClick() } else Modifier)
             .alpha(if (enabled) 1f else 0.45f)
@@ -449,6 +451,54 @@ private fun SequentialDualCamApp() {
 
     fun recordingsDir(): File =
         File(context.cacheDir, "recordings").apply { mkdirs() }
+
+    // Atidaro video iš galerijos ir naudoja jį kaip pirmą įrašą (pagal
+    // Scena/Veidas jungiklį) — toliau tas pats antras įrašas ir sujungimas.
+    val galleryLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                try {
+                    val file = File(
+                        recordingsDir(),
+                        "gallery_first_${System.currentTimeMillis()}.mp4"
+                    )
+                    val input = context.contentResolver.openInputStream(uri)
+                        ?: throw IllegalStateException("Nepavyko atidaryti vaizdo įrašo")
+                    input.use { stream ->
+                        file.outputStream().use { stream.copyTo(it) }
+                    }
+                    val durationMs = runCatching {
+                        val retriever = MediaMetadataRetriever()
+                        retriever.setDataSource(file.absolutePath)
+                        val value = retriever.extractMetadata(
+                            MediaMetadataRetriever.METADATA_KEY_DURATION
+                        )?.toLongOrNull() ?: 0L
+                        retriever.release()
+                        value
+                    }.getOrDefault(0L)
+                    withContext(Dispatchers.Main) {
+                        errorMessage = null
+                        savedToGallery = false
+                        resultFile = null
+                        secondFile = null
+                        editingMode = false
+                        firstFile = file
+                        firstDurationMs = durationMs.coerceAtLeast(1_000L)
+                        elapsedMs = 0
+                        recorder.switchTo(lensFor(!firstFront), pipPreviewView)
+                        phase = Phase.WaitingSecond
+                    }
+                } catch (e: Exception) {
+                    withContext(Dispatchers.Main) {
+                        errorMessage = e.message
+                        phase = Phase.Error
+                    }
+                }
+            }
+        }
+    }
 
     fun startFirstTake() {
         scope.launch {
@@ -1095,13 +1145,6 @@ private fun SequentialDualCamApp() {
                                         tint = if (selected) Color.White else CreatorSubtle
                                     )
                                 }
-                                Text(
-                                    cat.labelLt,
-                                    color = if (selected) Color.White else CreatorSubtle,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1
-                                )
                             }
                         }
                     }
@@ -1246,24 +1289,38 @@ private fun SequentialDualCamApp() {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable {
+                                        galleryLauncher.launch(
+                                            androidx.activity.result.PickVisualMediaRequest(
+                                                ActivityResultContracts.PickVisualMedia.VideoOnly
+                                            )
+                                        )
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
                                         .size(52.dp)
                                         .clip(CircleShape)
-                                        .background(Color.Transparent),
+                                        .background(CreatorCard)
+                                        .border(
+                                            1.dp,
+                                            Color.White.copy(alpha = 0.08f),
+                                            CircleShape
+                                        ),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
-                                        "1/2",
-                                        color = Color.White,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 16.sp
+                                    Icon(
+                                        Icons.Filled.VideoLibrary,
+                                        contentDescription = "Atidaryti vaizdo įrašą iš galerijos",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(26.dp)
                                     )
                                 }
                                 Text(
-                                    "Pirmas",
+                                    "Galerija",
                                     color = CreatorSubtle,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold
@@ -1787,17 +1844,18 @@ private fun LayoutThumbnail(
             spec.frontRect[1] + spec.frontRect[3] / 2f
         )
     }
+    val thumbWidthDp = 56f
+    val thumbHeightDp = thumbWidthDp * 16f / 9f
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
-            .width(68.dp)
+            .width(64.dp)
             .clickable(enabled = enabled) { onClick() }
     ) {
         Box(
             modifier = Modifier
-                .width(60.dp)
-                .height(88.dp)
+                .width(thumbWidthDp.dp)
+                .aspectRatio(9f / 16f)
                 .clip(RoundedCornerShape(16.dp))
                 .background(CreatorCard)
                 .border(
@@ -1891,8 +1949,8 @@ private fun LayoutThumbnail(
             Box(
                 modifier = Modifier
                     .offset(
-                        x = (backCenter.x * 56f - 9f).dp,
-                        y = (backCenter.y * 84f - 9f).dp
+                        x = (backCenter.x * thumbWidthDp - 9f).dp,
+                        y = (backCenter.y * thumbHeightDp - 9f).dp
                     )
                     .size(18.dp)
                     .clip(CircleShape)
@@ -1909,8 +1967,8 @@ private fun LayoutThumbnail(
             Box(
                 modifier = Modifier
                     .offset(
-                        x = (frontCenter.x * 56f - 9f).dp,
-                        y = (frontCenter.y * 84f - 9f).dp
+                        x = (frontCenter.x * thumbWidthDp - 9f).dp,
+                        y = (frontCenter.y * thumbHeightDp - 9f).dp
                     )
                     .size(18.dp)
                     .clip(CircleShape)
@@ -1925,13 +1983,6 @@ private fun LayoutThumbnail(
                 )
             }
         }
-        Text(
-            kind.labelLt,
-            color = if (selected) Color.White else CreatorSubtle,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 1
-        )
     }
 }
 
