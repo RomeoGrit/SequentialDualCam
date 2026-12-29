@@ -1255,7 +1255,7 @@ private fun SequentialDualCamApp() {
                                     contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)
                                 ) {
                                     Column(
-                                        modifier = Modifier.height(48.dp),
+                                        modifier = Modifier.height(48.dp).offset(y = 2.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.Top
                                     ) {
@@ -1272,7 +1272,6 @@ private fun SequentialDualCamApp() {
                                         Spacer(Modifier.height(3.dp))
                                         Text(
                                             if (savedToGallery) "Išsaugota" else "Į galeriją",
-                                            modifier = Modifier.offset(y = (-1).dp),
                                             fontSize = 10.sp,
                                             lineHeight = 12.sp,
                                             maxLines = 1
@@ -1286,7 +1285,7 @@ private fun SequentialDualCamApp() {
                                     contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)
                                 ) {
                                     Column(
-                                        modifier = Modifier.height(48.dp),
+                                        modifier = Modifier.height(48.dp).offset(y = 2.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.Top
                                     ) {
@@ -1321,7 +1320,7 @@ private fun SequentialDualCamApp() {
                                     contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)
                                 ) {
                                     Column(
-                                        modifier = Modifier.height(48.dp),
+                                        modifier = Modifier.height(48.dp).offset(y = 2.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.Top
                                     ) {
@@ -1353,7 +1352,7 @@ private fun SequentialDualCamApp() {
                                     contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)
                                 ) {
                                     Column(
-                                        modifier = Modifier.height(48.dp),
+                                        modifier = Modifier.height(48.dp).offset(y = 2.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.Top
                                     ) {
