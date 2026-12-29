@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -20,6 +21,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -43,6 +45,13 @@ fun MusicPickerDialog(
     var previewTrackId by remember { mutableStateOf<Long?>(null) }
     var offsetTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var offsetMs by remember { mutableLongStateOf(0L) }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(offsetTrack?.id) {
+        if (offsetTrack != null) {
+            listState.scrollToItem(0)
+        }
+    }
 
     fun stopPreview() {
         runCatching { previewPlayer?.stop() }
@@ -52,6 +61,8 @@ fun MusicPickerDialog(
     }
 
     LaunchedEffect(submittedQuery, retryTick) {
+        offsetTrack = null
+        offsetMs = 0L
         isLoading = true
         loadError = null
         try {
@@ -222,13 +233,24 @@ fun MusicPickerDialog(
                             Spacer(Modifier.width(6.dp))
                             Text("Be muzikos")
                         }
+                        val displayTracks = if (offsetTrack != null) {
+                            val current = tracks.firstOrNull { it.id == offsetTrack?.id }
+                                ?: offsetTrack!!
+                            listOf(current) + tracks.filter { it.id != current.id }
+                        } else {
+                            tracks
+                        }
                         LazyColumn(
+                            state = listState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
                         ) {
-                            items(tracks) { track ->
+                            items(displayTracks, key = { it.id }) { track ->
+                                val isCurrent = offsetTrack != null && track.id == offsetTrack?.id
                                 MusicTrackItem(
                                     track = track,
+                                    isCurrent = isCurrent,
+                                    dimmed = offsetTrack != null && !isCurrent,
                                     isPreviewing = previewTrackId == track.id,
                                     onPreview = {
                                         if (track.audioUrl.isBlank()) return@MusicTrackItem
@@ -286,6 +308,8 @@ fun MusicPickerDialog(
 @Composable
 private fun MusicTrackItem(
     track: MusicTrack,
+    isCurrent: Boolean = false,
+    dimmed: Boolean = false,
     isPreviewing: Boolean,
     onPreview: () -> Unit,
     onStopPreview: () -> Unit,
@@ -295,7 +319,8 @@ private fun MusicTrackItem(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .clickable { onSelect() },
+            .alpha(if (dimmed) 0.45f else 1f)
+            .clickable { if (dimmed) onPreview() else onSelect() },
         shape = RoundedCornerShape(12.dp)
     ) {
         Row(
@@ -348,12 +373,14 @@ private fun MusicTrackItem(
 
             Spacer(Modifier.width(8.dp))
 
-            Button(
-                onClick = onSelect,
-                modifier = Modifier.height(36.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-            ) {
-                Text("Pasirinkti", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            if (isCurrent) {
+                Button(
+                    onClick = onSelect,
+                    modifier = Modifier.height(36.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                ) {
+                    Text("Pasirinkti", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                }
             }
         }
     }
