@@ -1,0 +1,1403 @@
+package lt.romeo.sequentialdualcam
+
+import android.Manifest
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Outline
+import android.view.View
+import android.media.MediaMetadataRetriever
+import android.view.ViewOutlineProvider
+import android.net.Uri
+import android.os.Bundle
+import android.os.SystemClock
+import android.provider.MediaStore
+import android.widget.VideoView
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.draw.shadow
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.content.FileProvider
+import androidx.lifecycle.LifecycleOwner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import lt.romeo.sequentialdualcam.merger.ClipMerger
+import lt.romeo.sequentialdualcam.merger.MergeRequest
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowCompat.getInsetsController(window, window.decorView)
+            .isAppearanceLightStatusBars = false
+        val scheme = if (android.os.Build.VERSION.SDK_INT >= 31) {
+            dynamicDarkColorScheme(this)
+        } else {
+            darkColorScheme(
+                primary = Color(0xFFFFB020),
+                onPrimary = Color.Black,
+                surface = Color(0xFF131318),
+                onSurface = Color(0xFFE5E1E6),
+                surfaceVariant = Color(0xFF1F1F27),
+                onSurfaceVariant = Color(0xFFACA4B0)
+            )
+        }
+        setContent {
+            MaterialTheme(colorScheme = scheme) {
+                SequentialDualCamApp()
+            }
+        }
+    }
+}
+
+private enum class Phase {
+    Idle, RecordingFirst, WaitingSecond, RecordingSecond,
+    Ready, Merging, Done, Error
+}
+
+@Composable
+private fun SequentialDualCamApp() {
+    val context = LocalContext.current
+    val lifecycleOwner = remember(context) { context as LifecycleOwner }
+    val scope = rememberCoroutineScope()
+    val previewView = remember(context) {
+        PreviewView(context).apply {
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+            implementationMode = PreviewView.ImplementationMode.PERFORMANCE
+        }
+    }
+    // Separate view for the second take: reusing previewView in two
+    // different AndroidView branches froze/crashed the app when the
+    // first take ended and the preview had to move into the corner.
+    val pipPreviewView = remember(context) {
+        PreviewView(context).apply {
+            scaleType = PreviewView.ScaleType.FIT_CENTER
+            // COMPATIBLE uses TextureView which can be clipped by
+            // outlines; PERFORMANCE uses SurfaceView which overflows.
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            clipChildren = true
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    val radiusPx = 12f * view.resources.displayMetrics.density
+                    outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
+                }
+            }
+        }
+    }
+    val recorder = remember(context, previewView) {
+        SequentialRecorder(context, lifecycleOwner, previewView)
+    }
+
+    var hasPermissions by remember(context) {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(
+                context, Manifest.permission.CAMERA
+            ) == PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(
+                    context, Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        hasPermissions = grants.values.all { it }
+    }
+
+    var phase by remember { mutableStateOf(Phase.Idle) }
+    var layoutKind by remember { mutableStateOf(LayoutKind.INSET) }
+    var primaryFront by remember { mutableStateOf(false) }
+    var firstFront by remember { mutableStateOf(false) }
+    var firstDurationMs by remember { mutableLongStateOf(0L) }
+    var appliedLayoutKind by remember { mutableStateOf<LayoutKind?>(null) }
+    var appliedPrimaryFront by remember { mutableStateOf<Boolean?>(null) }
+    var secondHandleState by remember { mutableStateOf<RecordingHandle?>(null) }
+    var secondAutoJob by remember { mutableStateOf<Job?>(null) }
+    var elapsedMs by remember { mutableLongStateOf(0L) }
+    var mergeProgress by remember { mutableStateOf(0f) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var firstFile by remember { mutableStateOf<File?>(null) }
+    var secondFile by remember { mutableStateOf<File?>(null) }
+    var resultFile by remember { mutableStateOf<File?>(null) }
+    var savedToGallery by remember { mutableStateOf(false) }
+    var fullscreenPlayer by remember { mutableStateOf(false) }
+    var editingMode by remember { mutableStateOf(false) }
+    var playerPlaying by remember { mutableStateOf(false) }
+    var playerEnded by remember { mutableStateOf(false) }
+    val fullscreenVideoView = remember(context) { VideoView(context) }
+    var firstHandle by remember { mutableStateOf<RecordingHandle?>(null) }
+    var takeStartedAt by remember { mutableLongStateOf(0L) }
+    var previewBackFrame by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var previewFrontFrame by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+
+    fun lensFor(front: Boolean): Int =
+        if (front) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
+
+    LaunchedEffect(hasPermissions) {
+        if (hasPermissions) {
+            runCatching {
+                recorder.init()
+                recorder.bind(lensFor(firstFront))
+            }.onFailure { errorMessage = it.message; phase = Phase.Error }
+        }
+    }
+
+    LaunchedEffect(firstFront) {
+        if (hasPermissions && (phase == Phase.Idle || phase == Phase.Error)) {
+            runCatching { recorder.switchTo(lensFor(firstFront)) }
+        }
+    }
+
+    LaunchedEffect(phase) {
+        if (phase == Phase.RecordingFirst || phase == Phase.RecordingSecond) {
+            while (true) {
+                elapsedMs = SystemClock.elapsedRealtime() - takeStartedAt
+                delay(200)
+            }
+        }
+    }
+
+    fun recordingsDir(): File =
+        File(context.cacheDir, "recordings").apply { mkdirs() }
+
+    fun startFirstTake() {
+        scope.launch {
+            try {
+                errorMessage = null
+                savedToGallery = false
+                resultFile = null
+                firstFile = null
+                secondFile = null
+                recorder.switchTo(lensFor(firstFront))
+                val file = File(recordingsDir(), "first_${System.currentTimeMillis()}.mp4")
+                val handle = recorder.startRecording(file, withAudio = true)
+                firstHandle = handle
+                takeStartedAt = SystemClock.elapsedRealtime()
+                elapsedMs = 0
+                phase = Phase.RecordingFirst
+            } catch (e: Exception) {
+                errorMessage = e.message
+                phase = Phase.Error
+            }
+        }
+    }
+
+    fun stopFirstAndRecordSecond() {
+        val handle = firstHandle ?: return
+        scope.launch {
+            try {
+                handle.stop()
+                val firstResult = handle.result.await()
+                if (firstResult.error != null) {
+                    errorMessage = firstResult.error.message
+                    phase = Phase.Error
+                    return@launch
+                }
+                firstFile = firstResult.file
+                firstDurationMs = firstResult.durationMs.coerceAtLeast(1_000L)
+                elapsedMs = 0
+
+                recorder.switchTo(lensFor(!firstFront), pipPreviewView)
+                phase = Phase.WaitingSecond
+            } catch (e: Exception) {
+                errorMessage = e.message
+                phase = Phase.Error
+            }
+        }
+    }
+
+    fun stopSecondTake() {
+        if (phase != Phase.RecordingSecond) return
+        val handle = secondHandleState ?: return
+        secondAutoJob?.cancel()
+        secondAutoJob = null
+        scope.launch {
+            try {
+                handle.stop()
+                val secondResult = handle.result.await()
+                if (secondResult.error != null) {
+                    errorMessage = secondResult.error.message
+                    phase = Phase.Error
+                    return@launch
+                }
+                secondFile = secondResult.file
+                runCatching { recorder.releaseCamera() }
+                runCatching {
+                    previewBackFrame = extractFirstFrame(
+                        if (firstFront) secondResult.file else firstFile!!
+                    )
+                    previewFrontFrame = extractFirstFrame(
+                        if (firstFront) firstFile!! else secondResult.file
+                    )
+                }
+                phase = Phase.Ready
+            } catch (e: Exception) {
+                errorMessage = e.message
+                phase = Phase.Error
+            }
+        }
+    }
+
+    fun startSecondTake() {
+        if (phase != Phase.WaitingSecond) return
+        scope.launch {
+            try {
+                val second = File(
+                    recordingsDir(),
+                    "second_${System.currentTimeMillis()}.mp4"
+                )
+                val handle = recorder.startRecording(second, withAudio = true)
+                secondHandleState = handle
+                takeStartedAt = SystemClock.elapsedRealtime()
+                elapsedMs = 0
+                phase = Phase.RecordingSecond
+                secondAutoJob = scope.launch {
+                    delay(firstDurationMs)
+                    stopSecondTake()
+                }
+            } catch (e: Exception) {
+                errorMessage = e.message
+                phase = Phase.Error
+            }
+        }
+    }
+
+    fun mergeNow() {
+        val first = firstFile
+        val second = secondFile
+        if (first == null || second == null) return
+        val backPath = if (firstFront) second.absolutePath else first.absolutePath
+        val frontPath = if (firstFront) first.absolutePath else second.absolutePath
+        val audioPath = first.absolutePath
+        val spec = Layouts.spec(layoutKind, primaryFront)
+        val out = File(
+            recordingsDir(),
+            "sequentialdualcam_${System.currentTimeMillis()}.mp4"
+        )
+        appliedLayoutKind = layoutKind
+        appliedPrimaryFront = primaryFront
+        savedToGallery = false
+        phase = Phase.Merging
+        mergeProgress = 0f
+        scope.launch(Dispatchers.IO) {
+            try {
+                val result = ClipMerger(
+                    MergeRequest(
+                        backPath = backPath,
+                        frontPath = frontPath,
+                        audioPath = audioPath,
+                        outputPath = out.absolutePath,
+                        backRect = spec.backRect,
+                        frontRect = spec.frontRect,
+                        backRadiusPx = spec.backRadiusPx,
+                        frontRadiusPx = spec.frontRadiusPx,
+                        mirrorFront = true,
+                        primaryFront = primaryFront,
+                        backDiag = spec.backDiag,
+                        frontDiag = spec.frontDiag,
+                        diagGapPx = spec.diagGapPx
+                    )
+                ) { fraction -> mergeProgress = fraction }.run()
+                withContext(Dispatchers.Main) {
+                    resultFile = File(result.path)
+                    phase = Phase.Done
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    errorMessage = e.message
+                    phase = Phase.Error
+                }
+            }
+        }
+    }
+
+    fun resetAll() {
+        secondAutoJob?.cancel()
+        secondAutoJob = null
+        secondHandleState = null
+        firstHandle = null
+        firstFile = null
+        secondFile = null
+        resultFile = null
+        fullscreenVideoView.stopPlayback()
+        fullscreenPlayer = false
+        savedToGallery = false
+        errorMessage = null
+        firstDurationMs = 0
+        elapsedMs = 0
+        phase = Phase.Idle
+        scope.launch {
+            runCatching { recorder.switchTo(lensFor(firstFront)) }
+        }
+    }
+
+    val busy = phase == Phase.RecordingFirst ||
+        phase == Phase.WaitingSecond ||
+        phase == Phase.RecordingSecond ||
+        phase == Phase.Merging
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .zIndex(1f)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Filled.Videocam,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(
+                "SequentialDualCam",
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .clipToBounds()
+        ) {
+            val done = resultFile
+            val firstClip = firstFile
+            if (phase == Phase.Done && done != null) {
+                AndroidView(
+                    factory = { ctx ->
+                        VideoView(ctx).apply {
+                            setVideoPath(done.absolutePath)
+                            setOnPreparedListener { start() }
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable { fullscreenPlayer = true }
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(12.dp)
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .clickable { fullscreenPlayer = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.Fullscreen,
+                        contentDescription = "Viso ekrano peržiūra",
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            } else if (
+                (phase == Phase.WaitingSecond || phase == Phase.RecordingSecond) &&
+                firstClip != null
+            ) {
+                // While filming the second take, the first take plays back
+                // full-screen (muted, looping) and the live camera moves
+                // into a small picture-in-picture corner.
+                key(firstClip.absolutePath) {
+                    AndroidView(
+                        factory = { ctx ->
+                            VideoView(ctx).apply {
+                                setVideoPath(firstClip.absolutePath)
+                                setOnPreparedListener { player ->
+                                    player.isLooping = true
+                                    player.setVolume(0f, 0f)
+                                    player.start()
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(12.dp)
+                        .size(width = 120.dp, height = 160.dp)
+                        .clipToBounds()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(2.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(12.dp))
+                ) {
+                    AndroidView(
+                        factory = { pipPreviewView },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            } else if (phase == Phase.Merging) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            progress = { mergeProgress },
+                            modifier = Modifier.size(64.dp)
+                        )
+                        Text(
+                            "Jungiama… ${(mergeProgress * 100).toInt()} %",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            } else if (
+                phase == Phase.Ready &&
+                previewBackFrame != null && previewFrontFrame != null
+            ) {
+                // Static composite preview using the first frame of each
+                // clip, laid out according to the selected template.
+                val spec = Layouts.spec(layoutKind, primaryFront)
+                val backBmp = previewBackFrame!!
+                val frontBmp = previewFrontFrame!!
+                BoxWithConstraints(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    // Fit 9:16 within available space.
+                    val availW = maxWidth
+                    val availH = maxHeight
+                    val previewW = minOf(availW, availH * 9f / 16f)
+                    val previewH = previewW * 16f / 9f
+                    Canvas(
+                        modifier = Modifier
+                            .width(previewW)
+                            .height(previewH)
+                            .clip(RoundedCornerShape(20.dp))
+                    ) {
+                    val w = size.width
+                    val h = size.height
+                    fun drawFrame(
+                        bmp: android.graphics.Bitmap,
+                        rect: FloatArray,
+                        diag: FloatArray?,
+                        radiusPx: Float
+                    ) {
+                        val left = rect[0] * w
+                        val top = rect[1] * h
+                        val rw = rect[2] * w
+                        val rh = rect[3] * h
+                        if (rw <= 0f || rh <= 0f) return
+                        val srcAspect = bmp.width.toFloat() / bmp.height
+                        val dstAspect = rw / rh
+                        val scale: Float
+                        if (srcAspect > dstAspect) {
+                            scale = rh / bmp.height.toFloat()
+                        } else {
+                            scale = rw / bmp.width.toFloat()
+                        }
+                        val scaledW = bmp.width * scale
+                        val scaledH = bmp.height * scale
+                        val offsetX = (rw - scaledW) / 2f
+                        val offsetY = (rh - scaledH) / 2f
+                        drawIntoCanvas { canvas ->
+                            canvas.save()
+                            // Apply template shape: circle for bubble,
+                            // rounded rect for others, plain rect for split.
+                            val isCircle = radiusPx > minOf(rw, rh) / 2f - 1f
+                            if (diag != null) {
+                                // Clip along the diagonal using a polygon.
+                                val poly = clippedUnitPolygon(diag)
+                                if (poly.size >= 3) {
+                                    val path = android.graphics.Path()
+                                    poly.forEachIndexed { i, pt ->
+                                        val px = left + pt.x * rw
+                                        val py = top + pt.y * rh
+                                        if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                                    }
+                                    path.close()
+                                    canvas.nativeCanvas.clipPath(path)
+                                } else {
+                                    canvas.nativeCanvas.clipRect(left, top, left + rw, top + rh)
+                                }
+                            } else if (isCircle) {
+                                canvas.nativeCanvas.clipPath(
+                                    android.graphics.Path().apply {
+                                        addOval(
+                                            android.graphics.RectF(
+                                                left, top,
+                                                left + rw, top + rh
+                                            ),
+                                            android.graphics.Path.Direction.CW
+                                        )
+                                    }
+                                )
+                            } else if (radiusPx > 0.5f) {
+                                canvas.nativeCanvas.clipPath(
+                                    android.graphics.Path().apply {
+                                        addRoundRect(
+                                            android.graphics.RectF(
+                                                left, top,
+                                                left + rw, top + rh
+                                            ),
+                                            radiusPx, radiusPx,
+                                            android.graphics.Path.Direction.CW
+                                        )
+                                    }
+                                )
+                            } else {
+                                canvas.nativeCanvas.clipRect(left, top, left + rw, top + rh)
+                            }
+                            canvas.nativeCanvas.drawBitmap(
+                                bmp,
+                                null,
+                                android.graphics.RectF(
+                                    left + offsetX, top + offsetY,
+                                    left + offsetX + scaledW, top + offsetY + scaledH
+                                ),
+                                null
+                            )
+                            canvas.restore()
+                        }
+                    }
+                    if (primaryFront) {
+                        drawFrame(frontBmp, spec.frontRect, spec.frontDiag, spec.frontRadiusPx)
+                        drawFrame(backBmp, spec.backRect, spec.backDiag, spec.backRadiusPx)
+                    } else {
+                        drawFrame(backBmp, spec.backRect, spec.backDiag, spec.backRadiusPx)
+                        drawFrame(frontBmp, spec.frontRect, spec.frontDiag, spec.frontRadiusPx)
+                    }
+                    }
+                }
+            } else {
+                AndroidView(
+                    factory = { previewView },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            if (phase == Phase.RecordingFirst || phase == Phase.RecordingSecond) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier
+                            .size(12.dp)
+                            .clip(CircleShape)
+                            .background(Color.Red)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        formatElapsed(elapsedMs),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            val hint = when (phase) {
+                Phase.Idle -> if (firstFront) {
+                    "Pirmas įrašas – veidas"
+                } else {
+                    "Pirmas įrašas – scena"
+                }
+                Phase.RecordingFirst -> ""
+                Phase.WaitingSecond -> ""
+                Phase.RecordingSecond -> ""
+                Phase.Ready -> "Pasirink išdėstymą ir sujunk"
+                Phase.Merging -> ""
+                Phase.Done -> ""
+                Phase.Error -> "Klaida"
+            }
+            Text(
+                hint,
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 12.dp)
+            )
+        }
+
+        if (!hasPermissions) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    "Reikia kameros ir mikrofono leidimų.",
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Button(
+                    onClick = {
+                        permissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.CAMERA,
+                                Manifest.permission.RECORD_AUDIO
+                            )
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Prašyti leidimų") }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (phase == Phase.Ready || (phase == Phase.Done && editingMode)) {
+                    Text(
+                        "Išdėstymas",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        FilledTonalButton(
+                            enabled = !busy,
+                            onClick = { primaryFront = !primaryFront },
+                            modifier = Modifier.size(56.dp),
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                        ) {
+                            Icon(
+                                if (primaryFront) {
+                                    Icons.Filled.Face
+                                } else {
+                                    Icons.Filled.Image
+                                },
+                                contentDescription = if (primaryFront) {
+                                    "Veidas didžiausias"
+                                } else {
+                                    "Scena didžiausia"
+                                },
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                        LazyRow(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(LayoutKind.entries.toList()) { kind ->
+                                LayoutThumbnail(
+                                    kind = kind,
+                                    selected = kind == layoutKind,
+                                    primaryFront = primaryFront,
+                                    enabled = !busy,
+                                    onClick = { layoutKind = kind }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                when (phase) {
+                    Phase.Idle, Phase.Error -> {
+                        if (phase == Phase.Error && errorMessage != null) {
+                            Text(
+                                errorMessage!!,
+                                color = Color(0xFFFF8A80),
+                                fontSize = 13.sp
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FilledTonalIconButton(
+                                onClick = { firstFront = !firstFront },
+                                modifier = Modifier.size(56.dp)
+                            ) {
+                                Icon(
+                                    if (firstFront) {
+                                        Icons.Filled.Face
+                                    } else {
+                                        Icons.Filled.Image
+                                    },
+                                    contentDescription = if (firstFront) {
+                                        "Pirma filmuojamas veidas"
+                                    } else {
+                                        "Pirma filmuojama scena"
+                                    },
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(24.dp))
+                            ShutterButton(
+                                recording = false,
+                                enabled = true,
+                                onClick = { startFirstTake() }
+                            )
+                            Spacer(Modifier.width(80.dp))
+                        }
+                    }
+                    Phase.RecordingFirst -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            ShutterButton(
+                                recording = true,
+                                enabled = true,
+                                onClick = { stopFirstAndRecordSecond() }
+                            )
+                        }
+                    }
+                    Phase.WaitingSecond -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            ShutterButton(
+                                recording = false,
+                                enabled = true,
+                                onClick = { startSecondTake() }
+                            )
+                        }
+                        Text(
+                            "Kai pasiruoši – spausk įrašyti",
+                            color = Color.Gray,
+                            fontSize = 11.sp,
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                        )
+                    }
+                    Phase.RecordingSecond -> {
+                        val remainingSeconds =
+                            (((firstDurationMs - elapsedMs).coerceAtLeast(0L)) + 999L) / 1000L
+                        LinearProgressIndicator(
+                            progress = {
+                                if (firstDurationMs > 0) {
+                                    (elapsedMs.toFloat() / firstDurationMs)
+                                        .coerceIn(0f, 1f)
+                                } else {
+                                    0f
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            "Likę ~${remainingSeconds}s – spausk, jei nori baigti anksčiau",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 12.sp,
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            ShutterButton(
+                                recording = true,
+                                enabled = true,
+                                onClick = { stopSecondTake() }
+                            )
+                        }
+                    }
+                    Phase.Ready -> {
+                        Button(
+                            onClick = { mergeNow() },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Sujungti į vieną video") }
+                        OutlinedButton(
+                            onClick = { resetAll() },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Iš naujo", color = MaterialTheme.colorScheme.onSurface) }
+                    }
+                    Phase.Merging -> {
+                        LinearProgressIndicator(
+                            progress = { mergeProgress },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Phase.Done -> {
+                        if (editingMode) {
+                            // Editing: show re-film options + merge button.
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        editingMode = false
+                                        startFirstTake()
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Perfilmuoti sceną", color = MaterialTheme.colorScheme.onSurface)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        editingMode = false
+                                        // Go to second take re-record directly.
+                                        if (firstFile != null) {
+                                            scope.launch {
+                                                runCatching {
+                                                    recorder.switchTo(lensFor(!firstFront), pipPreviewView)
+                                                }
+                                                phase = Phase.WaitingSecond
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Perfilmuoti veidą", color = MaterialTheme.colorScheme.onSurface)
+                                }
+                            }
+                            if (layoutKind != appliedLayoutKind ||
+                                primaryFront != appliedPrimaryFront
+                            ) {
+                                Button(
+                                    onClick = { mergeNow(); editingMode = false },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Perkurti rezultatą") }
+                            }
+                            OutlinedButton(
+                                onClick = { editingMode = false },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Atšaukti", color = MaterialTheme.colorScheme.onSurface)
+                            }
+                        } else {
+                            // Done: result shown, minimal actions.
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(
+                                    enabled = !savedToGallery,
+                                    onClick = {
+                                        val file = resultFile
+                                        if (file != null) {
+                                            savedToGallery = saveToGallery(context, file)
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Filled.Check, contentDescription = null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (savedToGallery) "Išsaugota" else "Į galeriją")
+                                }
+                                OutlinedButton(
+                                    onClick = { resultFile?.let { shareVideo(context, it) } },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Share,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Dalintis", color = MaterialTheme.colorScheme.onSurface)
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedButton(
+                                    onClick = { editingMode = true },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Edit,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Redaguoti", color = MaterialTheme.colorScheme.onSurface)
+                                }
+                                OutlinedButton(
+                                    onClick = { resetAll() },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Refresh,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Iš naujo", color = MaterialTheme.colorScheme.onSurface)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+
+    val doneFile = resultFile
+    if (fullscreenPlayer && doneFile != null) {
+        Dialog(
+            onDismissRequest = {
+                fullscreenVideoView.stopPlayback()
+                fullscreenPlayer = false
+            },
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false
+            )
+        ) {
+            LaunchedEffect(doneFile.absolutePath) {
+                fullscreenVideoView.setVideoPath(doneFile.absolutePath)
+                fullscreenVideoView.setOnPreparedListener { mp ->
+                    playerPlaying = true
+                    playerEnded = false
+                    mp.start()
+                }
+                fullscreenVideoView.setOnCompletionListener {
+                    playerPlaying = false
+                    playerEnded = true
+                }
+                fullscreenVideoView.start()
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+            ) {
+                AndroidView(
+                    factory = { fullscreenVideoView },
+                    modifier = Modifier.fillMaxSize()
+                )
+                FilledTonalIconButton(
+                    onClick = {
+                        fullscreenVideoView.stopPlayback()
+                        fullscreenPlayer = false
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(16.dp)
+                        .size(48.dp)
+                ) {
+                    Icon(Icons.Filled.Close, contentDescription = "Uždaryti")
+                }
+                FilledTonalIconButton(
+                    onClick = {
+                        if (playerEnded) {
+                            fullscreenVideoView.seekTo(0)
+                            fullscreenVideoView.start()
+                            playerEnded = false
+                            playerPlaying = true
+                        } else if (playerPlaying) {
+                            fullscreenVideoView.pause()
+                            playerPlaying = false
+                        } else {
+                            fullscreenVideoView.start()
+                            playerPlaying = true
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 32.dp)
+                        .size(72.dp)
+                ) {
+                    Icon(
+                        if (playerPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = if (playerPlaying) {
+                            "Pristabdyti"
+                        } else {
+                            "Groti"
+                        },
+                        modifier = Modifier.size(36.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShutterButton(recording: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .shadow(8.dp, CircleShape)
+            .size(76.dp)
+            .clip(CircleShape)
+            .border(5.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+            .clickable(enabled = enabled) { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        if (recording) {
+            Box(
+                Modifier
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color.Red)
+            )
+        } else {
+            Box(
+                Modifier
+                    .size(58.dp)
+                    .clip(CircleShape)
+                    .background(Color.Red)
+            )
+        }
+    }
+}
+
+private fun clippedUnitPolygon(diag: FloatArray): List<Offset> {
+    // Shader diag uses y-up uv; canvas coords here are y-down normalized.
+    val a = diag[0]
+    val b = -diag[1]
+    val c = diag[1] + diag[2]
+    var poly = listOf(
+        Offset(0f, 0f),
+        Offset(1f, 0f),
+        Offset(1f, 1f),
+        Offset(0f, 1f)
+    )
+    val out = mutableListOf<Offset>()
+    fun value(p: Offset): Float = a * p.x + b * p.y + c
+    fun intersect(p1: Offset, p2: Offset): Offset {
+        val v1 = value(p1)
+        val t = v1 / (v1 - value(p2))
+        return Offset(p1.x + (p2.x - p1.x) * t, p1.y + (p2.y - p1.y) * t)
+    }
+    for (i in poly.indices) {
+        val cur = poly[i]
+        val prev = poly[(i + poly.size - 1) % poly.size]
+        val curIn = value(cur) <= 0f
+        val prevIn = value(prev) <= 0f
+        if (curIn && prevIn) {
+            out.add(cur)
+        } else if (prevIn && !curIn) {
+            out.add(intersect(prev, cur))
+        } else if (!prevIn && curIn) {
+            out.add(intersect(prev, cur))
+            out.add(cur)
+        }
+    }
+    if (out.isNotEmpty()) poly = out
+    return poly
+}
+
+@Composable
+private fun LayoutThumbnail(
+    kind: LayoutKind,
+    selected: Boolean,
+    primaryFront: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val spec = remember(kind, primaryFront) { Layouts.spec(kind, primaryFront) }
+    val backPoly = spec.backDiag?.let { clippedUnitPolygon(it) }
+    val frontPoly = spec.frontDiag?.let { clippedUnitPolygon(it) }
+    val backCenter = if (backPoly != null) {
+        Offset(
+            backPoly.map { it.x }.average().toFloat(),
+            backPoly.map { it.y }.average().toFloat()
+        )
+    } else {
+        Offset(
+            spec.backRect[0] + spec.backRect[2] / 2f,
+            spec.backRect[1] + spec.backRect[3] / 2f
+        )
+    }
+    val frontCenter = if (frontPoly != null) {
+        Offset(
+            frontPoly.map { it.x }.average().toFloat(),
+            frontPoly.map { it.y }.average().toFloat()
+        )
+    } else {
+        Offset(
+            spec.frontRect[0] + spec.frontRect[2] / 2f,
+            spec.frontRect[1] + spec.frontRect[3] / 2f
+        )
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .width(64.dp)
+            .clickable(enabled = enabled) { onClick() }
+    ) {
+        Box(
+            modifier = Modifier
+                .width(56.dp)
+                .height(84.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(
+                    if (selected) 2.dp else 1.dp,
+                    if (selected) MaterialTheme.colorScheme.primary else Color.DarkGray,
+                    RoundedCornerShape(8.dp)
+                )
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                fun drawRect(rect: FloatArray, radiusFraction: Float, color: Color) {
+                    val radiusPx = when {
+                        radiusFraction > 0.9f -> minOf(rect[2] * w, rect[3] * h) / 2f
+                        radiusFraction > 0f -> radiusFraction * w
+                        else -> 0f
+                    }
+                    drawRoundRect(
+                        color = color,
+                        topLeft = Offset(rect[0] * w, rect[1] * h),
+                        size = Size(rect[2] * w, rect[3] * h),
+                        cornerRadius = CornerRadius(radiusPx, radiusPx)
+                    )
+                }
+                val backRadiusFraction =
+                    if (spec.backRadiusPx > 100f) 1.1f else spec.backRadiusPx / 720f
+                val frontRadiusFraction =
+                    if (spec.frontRadiusPx > 100f) 1.1f else spec.frontRadiusPx / 720f
+                fun drawPoly(poly: List<Offset>, color: Color) {
+                    val path = Path()
+                    poly.forEachIndexed { index, point ->
+                        if (index == 0) {
+                            path.moveTo(point.x * w, point.y * h)
+                        } else {
+                            path.lineTo(point.x * w, point.y * h)
+                        }
+                    }
+                    path.close()
+                    drawPath(path, color)
+                }
+                // Main (large) first, small on top of it.
+                if (primaryFront) {
+                    if (frontPoly != null) {
+                        drawPoly(frontPoly, Color(0xFFFF6B6B))
+                    } else {
+                        drawRect(spec.frontRect, frontRadiusFraction, Color(0xFFFF6B6B))
+                    }
+                    if (backPoly != null) {
+                        drawPoly(backPoly, Color(0xFF7FB2FF))
+                    } else {
+                        drawRect(spec.backRect, backRadiusFraction, Color(0xFF7FB2FF))
+                    }
+                } else {
+                    if (backPoly != null) {
+                        drawPoly(backPoly, Color(0xFF7FB2FF))
+                    } else {
+                        drawRect(spec.backRect, backRadiusFraction, Color(0xFF7FB2FF))
+                    }
+                    if (frontPoly != null) {
+                        drawPoly(frontPoly, Color(0xFFFF6B6B))
+                    } else {
+                        drawRect(spec.frontRect, frontRadiusFraction, Color(0xFFFF6B6B))
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .offset(
+                        x = (backCenter.x * 56f - 9f).dp,
+                        y = (backCenter.y * 84f - 9f).dp
+                    )
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.38f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Filled.Image,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(12.dp)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .offset(
+                        x = (frontCenter.x * 56f - 9f).dp,
+                        y = (frontCenter.y * 84f - 9f).dp
+                    )
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.38f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Filled.Face,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(12.dp)
+                )
+            }
+        }
+        Text(
+            kind.labelLt,
+            color = if (selected) MaterialTheme.colorScheme.primary else Color.LightGray,
+            fontSize = 10.sp,
+            maxLines = 1
+        )
+    }
+}
+
+private fun extractFirstFrame(file: File): android.graphics.Bitmap? {
+    return try {
+        val retriever = MediaMetadataRetriever()
+        retriever.setDataSource(file.absolutePath)
+        val frame = retriever.getFrameAtTime(0)
+        retriever.release()
+        frame
+    } catch (e: Exception) {
+        null
+    }
+}
+
+private fun formatElapsed(ms: Long): String {
+    val totalSeconds = (ms / 1000).toInt()
+    val minutes = totalSeconds / 60
+    val seconds = totalSeconds % 60
+    return String.format(Locale.US, "%d:%02d", minutes, seconds)
+}
+
+private fun saveToGallery(context: Context, file: File): Boolean {
+    val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
+        .format(Date())
+    val values = ContentValues().apply {
+        put(MediaStore.Video.Media.DISPLAY_NAME, "SequentialDualCam_$timestamp.mp4")
+        put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+        put(
+            MediaStore.Video.Media.RELATIVE_PATH,
+            "${android.os.Environment.DIRECTORY_MOVIES}/SequentialDualCam"
+        )
+        put(MediaStore.Video.Media.IS_PENDING, 1)
+    }
+    val uri: Uri = context.contentResolver.insert(
+        MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values
+    ) ?: return false
+    context.contentResolver.openOutputStream(uri)?.use { out ->
+        file.inputStream().use { input -> input.copyTo(out) }
+    } ?: return false
+    values.clear()
+    values.put(MediaStore.Video.Media.IS_PENDING, 0)
+    context.contentResolver.update(uri, values, null, null)
+    return true
+}
+
+private fun shareVideo(context: Context, file: File) {
+    val uri = FileProvider.getUriForFile(
+        context,
+        "${context.packageName}.fileprovider",
+        file
+    )
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "video/mp4"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(intent, "Dalintis video"))
+}
