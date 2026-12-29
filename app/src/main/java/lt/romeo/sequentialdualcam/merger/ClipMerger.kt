@@ -419,15 +419,9 @@ class ClipMerger(
 
         val backOffset = offsetOf(back)
         val frontOffset = offsetOf(front)
-        val musicFramesAtMixRate =
-            if (music != null && music.available && music.sampleRate > 0) {
-                (framesOf(music).toLong() * sampleRate / music.sampleRate).toInt()
-            } else {
-                0
-            }
         val totalFrames = maxOf(
-            maxOf(backOffset + framesOf(back), frontOffset + framesOf(front)),
-            musicFramesAtMixRate
+            backOffset + framesOf(back),
+            frontOffset + framesOf(front)
         )
         val mixed = ShortArray(totalFrames * channels)
 

@@ -133,13 +133,7 @@ fun MusicPickerDialog(
 
                 Text(
                     tracks.firstOrNull()?.source?.takeIf { it.isNotBlank() }?.let { "Šaltinis: $it" }
-                        ?: "Šaltinis: Pixabay + Archive.org",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
-                )
-                Text(
-                    "Instrumentinė muzika iš FreeToUse ir Archive.org bibliotekų",
+                        ?: "Šaltinis: FreeToUse + Archive.org",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
@@ -331,7 +325,6 @@ private fun MusicTrackItem(
                 )
                 val details = buildString {
                     append(track.artist)
-                    if (track.source.isNotBlank()) append(" • ${track.source}")
                     if (track.duration > 0) append(" • ${formatDuration(track.duration)}")
                     if (track.license.isNotBlank() && track.license != track.source) {
                         append(" • ${track.license}")
